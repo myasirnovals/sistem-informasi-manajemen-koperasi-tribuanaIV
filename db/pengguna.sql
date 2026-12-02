@@ -11,6 +11,7 @@ CREATE TABLE `pengguna` (
   `password` varchar(255) NOT NULL,
   `nama_pengguna` varchar(100) NOT NULL,
   `id_role` int DEFAULT NULL,
+  `pin` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id_pengguna`),
   UNIQUE KEY `username` (`username`),
   KEY `pengguna_ibfk_1` (`id_role`),
@@ -18,12 +19,12 @@ CREATE TABLE `pengguna` (
 ) ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Dumping data for table pengguna
-INSERT INTO `pengguna` VALUES (1, 'admin_sistem', '$2b$10$vXCgGyD.ebnWEyrIm/FCMOkQI/gPSnJNmYg3Kb8HW614EzhdWZXj2', 'Admin Sistem Utama', 1);
-INSERT INTO `pengguna` VALUES (2, 'kasir_swalayan', '$2b$10$vXCgGyD.ebnWEyrIm/FCMOkQI/gPSnJNmYg3Kb8HW614EzhdWZXj2', 'Kasir Swalayan 1', 2);
-INSERT INTO `pengguna` VALUES (3, 'kasir_grosir', '$2b$10$vXCgGyD.ebnWEyrIm/FCMOkQI/gPSnJNmYg3Kb8HW614EzhdWZXj2', 'Kasir Grosir 1', 3);
-INSERT INTO `pengguna` VALUES (4, 'admin_pembelian', '$2b$10$vXCgGyD.ebnWEyrIm/FCMOkQI/gPSnJNmYg3Kb8HW614EzhdWZXj2', 'Admin Pembelian', 4);
-INSERT INTO `pengguna` VALUES (5, 'admin_order', '$2b$10$vXCgGyD.ebnWEyrIm/FCMOkQI/gPSnJNmYg3Kb8HW614EzhdWZXj2', 'Admin Order', 5);
-INSERT INTO `pengguna` VALUES (6, 'admin_penjualan', '$2b$10$vXCgGyD.ebnWEyrIm/FCMOkQI/gPSnJNmYg3Kb8HW614EzhdWZXj2', 'Admin Penjualan (Mutasi)', 6);
-INSERT INTO `pengguna` VALUES (7, 'admin_gudang', '$2b$10$vXCgGyD.ebnWEyrIm/FCMOkQI/gPSnJNmYg3Kb8HW614EzhdWZXj2', 'Admin Gudang', 7);
+INSERT INTO `pengguna` VALUES (1, 'admin_sistem', '$2b$10$vXCgGyD.ebnWEyrIm/FCMOkQI/gPSnJNmYg3Kb8HW614EzhdWZXj2', 'Admin Sistem Utama', 1, NULL);
+INSERT INTO `pengguna` VALUES (2, 'kasir_swalayan', '$2b$10$vXCgGyD.ebnWEyrIm/FCMOkQI/gPSnJNmYg3Kb8HW614EzhdWZXj2', 'Kasir Swalayan 1', 2, NULL);
+INSERT INTO `pengguna` VALUES (3, 'kasir_grosir', '$2b$10$vXCgGyD.ebnWEyrIm/FCMOkQI/gPSnJNmYg3Kb8HW614EzhdWZXj2', 'Kasir Grosir 1', 3, NULL);
+INSERT INTO `pengguna` VALUES (4, 'admin_pembelian', '$2b$10$vXCgGyD.ebnWEyrIm/FCMOkQI/gPSnJNmYg3Kb8HW614EzhdWZXj2', 'Admin Pembelian', 4, NULL);
+INSERT INTO `pengguna` VALUES (5, 'admin_order', '$2b$10$vXCgGyD.ebnWEyrIm/FCMOkQI/gPSnJNmYg3Kb8HW614EzhdWZXj2', 'Admin Order', 5, NULL);
+INSERT INTO `pengguna` VALUES (6, 'admin_penjualan', '$2b$10$vXCgGyD.ebnWEyrIm/FCMOkQI/gPSnJNmYg3Kb8HW614EzhdWZXj2', 'Admin Penjualan (Mutasi)', 6, NULL);
+INSERT INTO `pengguna` VALUES (7, 'admin_gudang', '$2b$10$vXCgGyD.ebnWEyrIm/FCMOkQI/gPSnJNmYg3Kb8HW614EzhdWZXj2', 'Admin Gudang', 7, NULL);
 
 SET FOREIGN_KEY_CHECKS=1;
