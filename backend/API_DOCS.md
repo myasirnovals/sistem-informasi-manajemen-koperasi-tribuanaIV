@@ -236,12 +236,81 @@ Semua API tersedia di bawah *base URL*: `http://localhost:3000/api`
   }
   ```
 
+### `POST /transaksi/void-item`
+- **Fungsi**: Otorisasi pembatalan/hapus item belanja di keranjang kasir menggunakan PIN supervisor dan mencatat riwayat ke `void_log` (`id_transaksi` bernilai `null` jika transaksi belum di-checkout).
+- **Request Body**:
+  ```json
+  {
+    "id_barang": 1,
+    "id_transaksi": null,
+    "alasan": "Salah scan barcode",
+    "supervisor_pin": "123456",
+    "username": "admin_sistem",
+    "nominal_batal": 3000
+  }
+  ```
+  *(Catatan: `username` / `id_supervisor` bersifat opsional; jika hanya `supervisor_pin` yang dikirim, backend akan mencocokkan terhadap seluruh pengguna ber-role `Admin Sistem` atau `Supervisor` yang memiliki PIN aktif).*
+- **Response (201 Created)**:
+  ```json
+  {
+    "message": "Otorisasi void item berhasil dicatat",
+    "authorized": true,
+    "data": {
+      "id_void": 1,
+      "id_transaksi": null,
+      "id_barang": 1,
+      "id_kasir": 2,
+      "id_otorisator": 1,
+      "otorisator": {
+        "id_pengguna": 1,
+        "username": "admin_sistem",
+        "nama_pengguna": "Admin Sistem Utama",
+        "nama_role": "Admin Sistem"
+      },
+      "alasan": "Salah scan barcode",
+      "nominal_batal": 3000
+    }
+  }
+  ```
+- **Error Responses**: `400` (alasan/PIN kosong atau nominal negatif), `403` (PIN supervisor tidak valid), `404` (`id_barang` tidak ditemukan).
+
+### `POST /transaksi/:id/void`
+- **Fungsi**: Membatalkan transaksi yang sudah tersimpan (mengembalikan stok, mengembalikan saldo voucher bila dipakai, mencatat `void_log`, dan membuat jurnal pembalik) dengan otorisasi PIN supervisor.
+- **Request Body**:
+  ```json
+  {
+    "supervisor_pin": "123456",
+    "alasan": "Kesalahan input transaksi"
+  }
+  ```
+- **Response (200 OK)**:
+  ```json
+  {
+    "message": "Transaksi berhasil dibatalkan (void)",
+    "id_void": 2,
+    "otorisator": {
+      "id_pengguna": 1,
+      "username": "admin_sistem",
+      "nama_pengguna": "Admin Sistem Utama"
+    }
+  }
+  ```
+
+### `GET /transaksi/void-log` `[ADMIN SISTEM / SUPERVISOR]`
+- **Fungsi**: Mengambil riwayat audit pembatalan (`void_log`) tanpa mengekspos hash `supervisor_pin`.
+
 ---
 
 ## 6. Roles & Users (`/api/roles`, `/api/users`)
 Endpoint standar CRUD untuk mengelola hak akses (`Role`) dan Pengguna (`Pengguna`).
 - `GET /roles`
-- `GET /users`
+- `GET /users` (mengembalikan flag `has_pin` tanpa hash `pin`)
+- `PUT /users/:id/pin` `[ADMIN ONLY]` - Mengatur, mengubah, atau menghapus (`pin: null`) PIN khusus supervisor untuk role `Admin Sistem` atau `Supervisor`:
+  ```json
+  {
+    "pin": "123456"
+  }
+  ```
 - `POST /roles`
 - dsb.
 
