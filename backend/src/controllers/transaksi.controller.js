@@ -1,4 +1,28 @@
 const db = require('../config/db');
+const { verifySupervisorPin } = require('../utils/supervisorPin');
+
+/**
+ * Insert a void audit entry into void_log without ever storing plaintext PIN.
+ * @param {object} executor - MySQL connection or pool
+ * @param {object} entry
+ * @returns {Promise<number>} Inserted id_void
+ */
+const insertVoidLog = async (executor, {
+  id_transaksi = null,
+  id_barang = null,
+  id_kasir,
+  id_otorisator,
+  alasan,
+  supervisor_pin,
+  nominal_batal = 0
+}) => {
+  const [result] = await executor.execute(
+    `INSERT INTO void_log (id_transaksi, id_barang, id_kasir, id_otorisator, alasan, supervisor_pin, nominal_batal)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [id_transaksi, id_barang, id_kasir, id_otorisator, alasan, supervisor_pin, nominal_batal]
+  );
+  return result.insertId;
+};
 
 // Create new transaction (Kasir)
 const createTransaksi = async (req, res) => {
@@ -186,53 +210,210 @@ const getTransaksiById = async (req, res) => {
   }
 };
 
+/**
+ * Authorize voiding an item from cashier cart using supervisor PIN and record it in void_log.
+ */
+const voidItemKeranjang = async (req, res) => {
+  try {
+    const {
+      id_transaksi = null,
+      id_barang = null,
+      alasan,
+      supervisor_pin,
+      pin,
+      username,
+      id_supervisor,
+      nominal_batal,
+      subtotal,
+      harga_satuan,
+      quantity
+    } = req.body;
+
+    if (!alasan || String(alasan).trim() === '') {
+      return res.status(400).json({ message: 'Alasan pembatalan wajib diisi' });
+    }
+
+    const calculatedNominal = nominal_batal !== undefined
+      ? Number(nominal_batal)
+      : subtotal !== undefined
+        ? Number(subtotal)
+        : (Number(harga_satuan || 0) * Number(quantity || 0));
+
+    if (Number.isNaN(calculatedNominal) || calculatedNominal < 0) {
+      return res.status(400).json({ message: 'Nominal batal tidak valid' });
+    }
+
+    if (id_barang !== null && id_barang !== undefined && id_barang !== '') {
+      const [barangRows] = await db.execute('SELECT id_barang FROM barang WHERE id_barang = ?', [id_barang]);
+      if (barangRows.length === 0) {
+        return res.status(404).json({ message: `Barang dengan ID ${id_barang} tidak ditemukan` });
+      }
+    }
+
+    const supCheck = await verifySupervisorPin({
+      executor: db,
+      pin: supervisor_pin !== undefined ? supervisor_pin : pin,
+      username,
+      id_supervisor
+    });
+
+    if (!supCheck.valid) {
+      return res.status(supCheck.status).json({ message: supCheck.message });
+    }
+
+    const idKasir = req.user ? req.user.id_pengguna : supCheck.supervisor.id_pengguna;
+    const normalizedIdTransaksi = id_transaksi ? Number(id_transaksi) : null;
+    const normalizedIdBarang = id_barang ? Number(id_barang) : null;
+
+    const idVoid = await insertVoidLog(db, {
+      id_transaksi: normalizedIdTransaksi,
+      id_barang: normalizedIdBarang,
+      id_kasir: idKasir,
+      id_otorisator: supCheck.supervisor.id_pengguna,
+      alasan: String(alasan).trim(),
+      supervisor_pin: supCheck.supervisor.hashedPin,
+      nominal_batal: calculatedNominal
+    });
+
+    res.status(201).json({
+      message: 'Otorisasi void item berhasil dicatat',
+      authorized: true,
+      data: {
+        id_void: idVoid,
+        id_transaksi: normalizedIdTransaksi,
+        id_barang: normalizedIdBarang,
+        id_kasir: idKasir,
+        id_otorisator: supCheck.supervisor.id_pengguna,
+        otorisator: {
+          id_pengguna: supCheck.supervisor.id_pengguna,
+          username: supCheck.supervisor.username,
+          nama_pengguna: supCheck.supervisor.nama_pengguna,
+          nama_role: supCheck.supervisor.nama_role
+        },
+        alasan: String(alasan).trim(),
+        nominal_batal: calculatedNominal
+      }
+    });
+  } catch (error) {
+    console.error('Error void item keranjang:', error);
+    res.status(500).json({ message: error.message || 'Terjadi kesalahan internal' });
+  }
+};
+
+/**
+ * Retrieve void audit logs for Supervisor / Admin Sistem without exposing PIN hashes.
+ */
+const getVoidLogs = async (req, res) => {
+  try {
+    const [logs] = await db.execute(`
+      SELECT v.id_void, v.id_transaksi, v.id_barang, v.id_kasir, v.id_otorisator,
+             v.alasan, v.nominal_batal, v.timestamp,
+             k.nama_pengguna AS nama_kasir, k.username AS username_kasir,
+             o.nama_pengguna AS nama_otorisator, o.username AS username_otorisator,
+             b.nama_barang
+      FROM void_log v
+      LEFT JOIN pengguna k ON v.id_kasir = k.id_pengguna
+      LEFT JOIN pengguna o ON v.id_otorisator = o.id_pengguna
+      LEFT JOIN barang b ON v.id_barang = b.id_barang
+      ORDER BY v.timestamp DESC, v.id_void DESC
+    `);
+    res.status(200).json(logs);
+  } catch (error) {
+    console.error('Error fetching void logs:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan pada server internal' });
+  }
+};
+
 const voidTransaksi = async (req, res) => {
   const connection = await db.getConnection();
   try {
     const { id } = req.params;
-    const otorisatorId = req.user ? req.user.id_pengguna : 1; // Fallback jika tidak ada
-    const alasan = 'Dihapus oleh Admin';
+    const { supervisor_pin, pin, username, id_supervisor, alasan } = req.body || {};
+
+    if (!alasan || String(alasan).trim() === '') {
+      return res.status(400).json({ message: 'Alasan pembatalan wajib diisi' });
+    }
+
+    const supCheck = await verifySupervisorPin({
+      executor: db,
+      pin: supervisor_pin !== undefined ? supervisor_pin : pin,
+      username,
+      id_supervisor
+    });
+
+    if (!supCheck.valid) {
+      return res.status(supCheck.status).json({ message: supCheck.message });
+    }
 
     await connection.beginTransaction();
 
-    const [transaksiRows] = await connection.execute('SELECT * FROM Transaksi WHERE id_transaksi = ? FOR UPDATE', [id]);
+    const [transaksiRows] = await connection.execute('SELECT * FROM transaksi WHERE id_transaksi = ? FOR UPDATE', [id]);
     if (transaksiRows.length === 0) {
-      throw new Error('Transaksi tidak ditemukan');
+      await connection.rollback();
+      return res.status(404).json({ message: 'Transaksi tidak ditemukan' });
     }
     const transaksi = transaksiRows[0];
 
-    if (transaksi.total_bayar == 0) {
-      throw new Error('Transaksi ini sudah dibatalkan sebelumnya');
+    if (Number(transaksi.total_bayar) === 0) {
+      await connection.rollback();
+      return res.status(400).json({ message: 'Transaksi ini sudah dibatalkan sebelumnya' });
     }
-
-    // Catat log void
-    // await connection.execute(
-    //   'INSERT INTO void_log (id_kasir, id_otorisator, alasan, nominal_batal) VALUES (?, ?, ?, ?)',
-    //   [transaksi.id_pengguna, otorisator.id_pengguna, alasan, transaksi.total_bayar]
-    // );
 
     // Kembalikan stok
     const [details] = await connection.execute('SELECT * FROM detail_transaksi WHERE id_transaksi = ?', [id]);
     for (const item of details) {
       if (transaksi.jenis_transaksi === 'Swalayan') {
-        await connection.execute('UPDATE Barang SET stok_swalayan = stok_swalayan + ? WHERE id_barang = ?', [item.quantity_barang, item.id_barang]);
+        await connection.execute('UPDATE barang SET stok_swalayan = stok_swalayan + ? WHERE id_barang = ?', [item.quantity_barang, item.id_barang]);
       } else if (transaksi.jenis_transaksi === 'Grosir') {
-        await connection.execute('UPDATE Barang SET stok_grosir = stok_grosir + ? WHERE id_barang = ?', [item.quantity_barang, item.id_barang]);
+        await connection.execute('UPDATE barang SET stok_grosir = stok_grosir + ? WHERE id_barang = ?', [item.quantity_barang, item.id_barang]);
       }
     }
 
-    // Nolkan transaksi dan keuntungan
-    await connection.execute('UPDATE Transaksi SET total_bayar = 0, total_keuntungan = 0 WHERE id_transaksi = ?', [id]);
+    // Kembalikan saldo voucher anggota jika transaksi menggunakan voucher
+    const voucherUsed = parseFloat(transaksi.dibayar_voucher || 0);
+    if (transaksi.nrp && voucherUsed > 0) {
+      await connection.execute(
+        'UPDATE anggota SET saldo_voucher = saldo_voucher + ? WHERE nrp = ?',
+        [voucherUsed, transaksi.nrp]
+      );
+    }
+
+    // Catat ke void_log
+    const idKasir = transaksi.id_pengguna || (req.user ? req.user.id_pengguna : supCheck.supervisor.id_pengguna);
+    const singleBarangId = details.length === 1 ? details[0].id_barang : null;
+    const idVoid = await insertVoidLog(connection, {
+      id_transaksi: Number(id),
+      id_barang: singleBarangId,
+      id_kasir: idKasir,
+      id_otorisator: supCheck.supervisor.id_pengguna,
+      alasan: String(alasan).trim(),
+      supervisor_pin: supCheck.supervisor.hashedPin,
+      nominal_batal: Number(transaksi.total_bayar)
+    });
+
+    // Nolkan transaksi, keuntungan, dan voucher terpakai
+    await connection.execute(
+      'UPDATE transaksi SET total_bayar = 0, total_keuntungan = 0, dibayar_voucher = 0 WHERE id_transaksi = ?',
+      [id]
+    );
 
     // Jurnal pembalik
     await connection.execute(
-      `INSERT INTO Jurnal_Akuntansi (keterangan, akun_debit, akun_kredit, nominal, id_transaksi_referensi, jenis_referensi) 
+      `INSERT INTO jurnal_akuntansi (keterangan, akun_debit, akun_kredit, nominal, id_transaksi_referensi, jenis_referensi) 
        VALUES (?, 'Retur Penjualan', 'Kas', ?, ?, 'Penjualan')`,
       [`Void Penjualan ID ${id}`, transaksi.total_bayar, id]
     );
 
     await connection.commit();
-    res.status(200).json({ message: 'Transaksi berhasil dibatalkan (void)' });
+    res.status(200).json({
+      message: 'Transaksi berhasil dibatalkan (void)',
+      id_void: idVoid,
+      otorisator: {
+        id_pengguna: supCheck.supervisor.id_pengguna,
+        username: supCheck.supervisor.username,
+        nama_pengguna: supCheck.supervisor.nama_pengguna
+      }
+    });
 
   } catch (error) {
     if (connection) await connection.rollback();
@@ -247,5 +428,7 @@ module.exports = {
   createTransaksi,
   getTransaksi,
   getTransaksiById,
+  voidItemKeranjang,
+  getVoidLogs,
   voidTransaksi
 };
