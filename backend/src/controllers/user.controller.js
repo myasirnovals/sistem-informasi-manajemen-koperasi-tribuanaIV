@@ -1,11 +1,13 @@
 const bcrypt = require('bcrypt');
 const db = require('../config/db');
+const { prepareSupervisorPinForRole } = require('../utils/supervisorPin');
 
 // Get all users
 const getAllUsers = async (req, res) => {
   try {
     const [users] = await db.execute(`
-      SELECT p.id_pengguna, p.username, p.nama_pengguna, p.id_role, r.nama_role 
+      SELECT p.id_pengguna, p.username, p.nama_pengguna, p.id_role, r.nama_role,
+             (p.pin IS NOT NULL) AS has_pin
       FROM Pengguna p 
       LEFT JOIN Role r ON p.id_role = r.id_role
     `);
@@ -21,7 +23,8 @@ const getUserById = async (req, res) => {
   try {
     const { id } = req.params;
     const [rows] = await db.execute(`
-      SELECT p.id_pengguna, p.username, p.nama_pengguna, p.id_role, r.nama_role 
+      SELECT p.id_pengguna, p.username, p.nama_pengguna, p.id_role, r.nama_role,
+             (p.pin IS NOT NULL) AS has_pin
       FROM Pengguna p 
       LEFT JOIN Role r ON p.id_role = r.id_role 
       WHERE p.id_pengguna = ?
@@ -43,7 +46,7 @@ const getUserById = async (req, res) => {
 const updateUser = async (req, res) => {
   try {
     const { id } = req.params;
-    const { username, nama_pengguna, id_role, password } = req.body;
+    const { username, nama_pengguna, id_role, password, pin } = req.body;
 
     if (!username || !nama_pengguna || !id_role) {
       return res.status(400).json({ message: 'Username, nama pengguna, dan role wajib diisi' });
@@ -55,29 +58,73 @@ const updateUser = async (req, res) => {
       return res.status(400).json({ message: 'Username sudah digunakan oleh pengguna lain' });
     }
 
-    let affectedRows = 0;
+    const setClauses = ['username = ?', 'nama_pengguna = ?', 'id_role = ?'];
+    const params = [username, nama_pengguna, id_role];
+
     if (password) {
-      // Update with new password
       const hashedPassword = await bcrypt.hash(password, 10);
-      const [result] = await db.execute(
-        'UPDATE Pengguna SET username = ?, password = ?, nama_pengguna = ?, id_role = ? WHERE id_pengguna = ?',
-        [username, hashedPassword, nama_pengguna, id_role, id]
-      );
-      affectedRows = result.affectedRows;
-    } else {
-      // Update without changing password
-      const [result] = await db.execute(
-        'UPDATE Pengguna SET username = ?, nama_pengguna = ?, id_role = ? WHERE id_pengguna = ?',
-        [username, nama_pengguna, id_role, id]
-      );
-      affectedRows = result.affectedRows;
+      setClauses.push('password = ?');
+      params.push(hashedPassword);
     }
 
-    if (affectedRows === 0) return res.status(404).json({ message: 'Pengguna tidak ditemukan' });
+    if (pin !== undefined && pin !== null && String(pin).trim() !== '') {
+      const pinCheck = await prepareSupervisorPinForRole(db, id_role, pin);
+      if (!pinCheck.valid) {
+        return res.status(400).json({ message: pinCheck.message });
+      }
+      setClauses.push('pin = ?');
+      params.push(pinCheck.hashedPin);
+    }
+
+    params.push(id);
+    const [result] = await db.execute(
+      `UPDATE Pengguna SET ${setClauses.join(', ')} WHERE id_pengguna = ?`,
+      params
+    );
+
+    if (result.affectedRows === 0) return res.status(404).json({ message: 'Pengguna tidak ditemukan' });
 
     res.status(200).json({ message: 'Pengguna berhasil diperbarui' });
   } catch (error) {
     console.error('Error updating user:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan pada server internal' });
+  }
+};
+
+/**
+ * Set, update, or clear a supervisor's dedicated PIN.
+ * Only allowed for users with Admin Sistem or Supervisor role.
+ */
+const updateSupervisorPin = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { pin } = req.body;
+
+    const [rows] = await db.execute(
+      'SELECT id_pengguna, id_role FROM Pengguna WHERE id_pengguna = ?',
+      [id]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ message: 'Pengguna tidak ditemukan' });
+    }
+
+    let hashedPin = null;
+    if (pin !== null && pin !== undefined && String(pin).trim() !== '') {
+      const pinCheck = await prepareSupervisorPinForRole(db, rows[0].id_role, pin);
+      if (!pinCheck.valid) {
+        return res.status(400).json({ message: pinCheck.message });
+      }
+      hashedPin = pinCheck.hashedPin;
+    }
+
+    await db.execute('UPDATE Pengguna SET pin = ? WHERE id_pengguna = ?', [hashedPin, id]);
+
+    res.status(200).json({
+      message: hashedPin ? 'PIN supervisor berhasil disimpan' : 'PIN supervisor berhasil dihapus',
+      has_pin: Boolean(hashedPin)
+    });
+  } catch (error) {
+    console.error('Error updating supervisor PIN:', error);
     res.status(500).json({ message: 'Terjadi kesalahan pada server internal' });
   }
 };
@@ -110,5 +157,6 @@ module.exports = {
   getAllUsers,
   getUserById,
   updateUser,
+  updateSupervisorPin,
   deleteUser
 };

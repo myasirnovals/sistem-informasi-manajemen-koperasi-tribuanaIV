@@ -1,6 +1,7 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const db = require('../config/db');
+const { prepareSupervisorPinForRole } = require('../utils/supervisorPin');
 
 const login = async (req, res) => {
   try {
@@ -38,7 +39,10 @@ const login = async (req, res) => {
       { expiresIn: process.env.JWT_EXPIRES_IN || '1d' }
     );
 
+    const hasPin = Boolean(user.pin);
     delete user.password;
+    delete user.pin;
+    user.has_pin = hasPin;
 
     res.cookie('token', token, {
       httpOnly: true,
@@ -60,7 +64,7 @@ const login = async (req, res) => {
 
 const register = async (req, res) => {
   try {
-    const { username, password, nama_pengguna, id_role } = req.body;
+    const { username, password, nama_pengguna, id_role, pin } = req.body;
 
     if (!username || !password || !nama_pengguna || !id_role) {
       return res.status(400).json({ message: 'Semua kolom wajib diisi' });
@@ -71,11 +75,20 @@ const register = async (req, res) => {
       return res.status(400).json({ message: 'Username sudah terdaftar' });
     }
 
+    let hashedPin = null;
+    if (pin !== undefined && pin !== null && String(pin).trim() !== '') {
+      const pinCheck = await prepareSupervisorPinForRole(db, id_role, pin);
+      if (!pinCheck.valid) {
+        return res.status(400).json({ message: pinCheck.message });
+      }
+      hashedPin = pinCheck.hashedPin;
+    }
+
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const [result] = await db.execute(
-      'INSERT INTO Pengguna (username, password, nama_pengguna, id_role) VALUES (?, ?, ?, ?)',
-      [username, hashedPassword, nama_pengguna, id_role]
+      'INSERT INTO Pengguna (username, password, nama_pengguna, id_role, pin) VALUES (?, ?, ?, ?, ?)',
+      [username, hashedPassword, nama_pengguna, id_role, hashedPin]
     );
 
     res.status(201).json({
