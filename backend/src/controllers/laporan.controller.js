@@ -426,76 +426,188 @@ const getLaporanTahunan = async (req, res) => {
   }
 };
 
+/**
+ * Resolve optional fiscal period filter (tahun or startDate/endDate) for SHU & member purchase history.
+ */
+const resolveOptionalPeriod = (input = {}) => {
+  if (input.tahun === undefined && input.startDate === undefined && input.endDate === undefined) {
+    return { startDate: null, endDate: null, tahun: null };
+  }
+  return resolveTahunanRange(input);
+};
+
+/**
+ * Aggregate per-NRP spending metrics (Swalayan, Grosir, voucher usage, transaction count).
+ */
+const fetchMemberSpendingSummary = async ({ startDate, endDate, includeVoucher = true, nrp = null }) => {
+  const whereClauses = ['nrp IS NOT NULL', 'total_bayar > 0'];
+  const params = [];
+
+  if (startDate && endDate) {
+    whereClauses.push('DATE(waktu_transaksi) >= ? AND DATE(waktu_transaksi) <= ?');
+    params.push(startDate, endDate);
+  }
+  if (nrp) {
+    whereClauses.push('nrp = ?');
+    params.push(String(nrp).trim());
+  }
+
+  const amountExpr = includeVoucher
+    ? 'total_bayar'
+    : 'GREATEST(0, total_bayar - COALESCE(dibayar_voucher, 0))';
+
+  const [rows] = await db.execute(`
+    SELECT
+      nrp,
+      SUM(${amountExpr}) AS total_belanja,
+      SUM(CASE WHEN jenis_transaksi = 'Swalayan' THEN ${amountExpr} ELSE 0 END) AS belanja_swalayan,
+      SUM(CASE WHEN jenis_transaksi = 'Grosir' THEN ${amountExpr} ELSE 0 END) AS belanja_grosir,
+      SUM(COALESCE(dibayar_voucher, 0)) AS total_voucher_terpakai,
+      COUNT(id_transaksi) AS jumlah_transaksi,
+      MAX(waktu_transaksi) AS transaksi_terakhir
+    FROM transaksi
+    WHERE ${whereClauses.join(' AND ')}
+    GROUP BY nrp
+  `, params);
+
+  const map = new Map();
+  let totalBelanjaSemua = 0;
+  let totalSwalayanSemua = 0;
+  let totalGrosirSemua = 0;
+  let totalVoucherSemua = 0;
+  let totalTransaksiSemua = 0;
+
+  for (const row of rows) {
+    const belanja = parseFloat(row.total_belanja || 0);
+    const swalayan = parseFloat(row.belanja_swalayan || 0);
+    const grosir = parseFloat(row.belanja_grosir || 0);
+    const voucher = parseFloat(row.total_voucher_terpakai || 0);
+    const jumlah = parseInt(row.jumlah_transaksi || 0, 10);
+
+    map.set(row.nrp, {
+      total_belanja: belanja,
+      belanja_swalayan: swalayan,
+      belanja_grosir: grosir,
+      total_voucher_terpakai: voucher,
+      jumlah_transaksi: jumlah,
+      transaksi_terakhir: row.transaksi_terakhir || null
+    });
+
+    totalBelanjaSemua += belanja;
+    totalSwalayanSemua += swalayan;
+    totalGrosirSemua += grosir;
+    totalVoucherSemua += voucher;
+    totalTransaksiSemua += jumlah;
+  }
+
+  return {
+    map,
+    totals: {
+      total_belanja_anggota: totalBelanjaSemua,
+      total_belanja_swalayan: totalSwalayanSemua,
+      total_belanja_grosir: totalGrosirSemua,
+      total_voucher_terpakai: totalVoucherSemua,
+      total_transaksi: totalTransaksiSemua
+    }
+  };
+};
+
 // POST /api/laporan/shu
 const getLaporanSHU = async (req, res) => {
   try {
-    const { 
+    const {
       total_shu = 494582400,
-      porsi_simpanan = 50, 
-      porsi_belanja = 25, 
-      porsi_bagi_rata = 25 
-    } = req.body;
+      porsi_simpanan = 50,
+      porsi_belanja = 25,
+      porsi_bagi_rata = 25,
+      tahun,
+      startDate,
+      endDate,
+      include_voucher = true
+    } = req.body || {};
 
-    // 1. Fetch Anggota Aktif
+    const period = resolveOptionalPeriod({ tahun, startDate, endDate });
+    if (period.error) {
+      return res.status(400).json({ message: period.error });
+    }
+
+    const totalSHUDistribusi = Number(total_shu);
+    const pctSimpanan = Number(porsi_simpanan);
+    const pctBelanja = Number(porsi_belanja);
+    const pctBagiRata = Number(porsi_bagi_rata);
+
+    if ([totalSHUDistribusi, pctSimpanan, pctBelanja, pctBagiRata].some((v) => Number.isNaN(v) || v < 0)) {
+      return res.status(400).json({ message: 'Nilai alokasi dan persentase porsi SHU tidak boleh negatif' });
+    }
+
+    const totalPorsi = pctSimpanan + pctBelanja + pctBagiRata;
+    if (Math.abs(totalPorsi - 100) > 0.01) {
+      return res.status(400).json({ message: 'Total persentase porsi SHU (simpanan + belanja + bagi rata) harus 100%' });
+    }
+
+    // 1. Fetch Anggota Aktif beserta saldo simpanan
     const [anggotaRows] = await db.execute(`
-      SELECT nrp, nama, pangkat
-      FROM Anggota
+      SELECT nrp, nama, pangkat, jenis_anggota, COALESCE(simpanan, 0) AS simpanan
+      FROM anggota
       WHERE is_active = 1
     `);
 
-    // 2. Fetch Riwayat Belanja per Anggota
-    const [belanjaRows] = await db.execute(`
-      SELECT nrp, SUM(total_bayar) as total_belanja
-      FROM Transaksi
-      WHERE nrp IS NOT NULL AND total_bayar > 0
-      GROUP BY nrp
-    `);
-
-    // Map total_belanja per NRP
-    const mapBelanja = {};
-    let jumlahPembelianAnggota = 0;
-    belanjaRows.forEach(row => {
-      const bayar = parseFloat(row.total_belanja);
-      mapBelanja[row.nrp] = bayar;
-      jumlahPembelianAnggota += bayar;
+    // 2. Fetch Riwayat Belanja per NRP
+    const { map: belanjaMap, totals } = await fetchMemberSpendingSummary({
+      startDate: period.startDate,
+      endDate: period.endDate,
+      includeVoucher: include_voucher !== false
     });
 
-    // 3. Hitung Total Alokasi (Jumlah Jasa)
-    const totalSHUDistribusi = parseFloat(total_shu) || 494582400;
-    
-    // Sesuai request, fitur simpanan ditunda sehingga jasa simpanan diset ke 0
-    // const jasaSimpananTotal = totalSHUDistribusi * (parseFloat(porsi_simpanan) / 100);
-    const jasaBelanjaTotal = totalSHUDistribusi * (parseFloat(porsi_belanja) / 100);
-    const jasaBagiRataTotal = totalSHUDistribusi * (parseFloat(porsi_bagi_rata) / 100);
-
+    const totalSimpananAnggota = anggotaRows.reduce((sum, a) => sum + parseFloat(a.simpanan || 0), 0);
+    const jumlahPembelianAnggota = totals.total_belanja_anggota;
     const jumlahAnggotaKoperasi = anggotaRows.length || 1;
 
-    const jasaBagiRataPerOrang = jasaBagiRataTotal / jumlahAnggotaKoperasi;
+    // 3. Hitung Alokasi Pool SHU per Kategori Jasa
+    const jasaSimpananTotal = totalSHUDistribusi * (pctSimpanan / 100);
+    const jasaBelanjaTotal = totalSHUDistribusi * (pctBelanja / 100);
+    const jasaBagiRataTotal = totalSHUDistribusi * (pctBagiRata / 100);
+    const jasaBagiRataPerOrang = anggotaRows.length > 0 ? (jasaBagiRataTotal / jumlahAnggotaKoperasi) : 0;
 
-    const simulasiAnggota = anggotaRows.map(anggota => {
-      const jumlahSimpanan = 0; // Fitur simpanan ditunda
-      const jumlahBelanjaan = mapBelanja[anggota.nrp] || 0;
-      
-      const shuSimpanan = 0; // Fitur simpanan ditunda
-        
-      const shuBelanja = jumlahPembelianAnggota > 0 
-        ? (jumlahBelanjaan * jasaBelanjaTotal) / jumlahPembelianAnggota 
+    const simulasiAnggota = anggotaRows.map((anggota) => {
+      const jumlahSimpanan = parseFloat(anggota.simpanan || 0);
+      const spending = belanjaMap.get(anggota.nrp) || {
+        total_belanja: 0,
+        belanja_swalayan: 0,
+        belanja_grosir: 0,
+        total_voucher_terpakai: 0,
+        jumlah_transaksi: 0
+      };
+
+      const shuSimpanan = totalSimpananAnggota > 0
+        ? (jumlahSimpanan * jasaSimpananTotal) / totalSimpananAnggota
         : 0;
-        
+
+      const shuBelanja = jumlahPembelianAnggota > 0
+        ? (spending.total_belanja * jasaBelanjaTotal) / jumlahPembelianAnggota
+        : 0;
+
       const shuBagiRata = jasaBagiRataPerOrang;
-      
       const jumlahJasa = shuSimpanan + shuBelanja + shuBagiRata;
 
       return {
         nrp: anggota.nrp,
         nama: anggota.nama,
         pangkat: anggota.pangkat || '-',
+        jenis_anggota: anggota.jenis_anggota || 'Militer',
         simpanan: jumlahSimpanan,
-        belanja: jumlahBelanjaan,
+        belanja: spending.total_belanja,
+        belanja_swalayan: spending.belanja_swalayan,
+        belanja_grosir: spending.belanja_grosir,
+        total_voucher_terpakai: spending.total_voucher_terpakai,
+        jumlah_transaksi: spending.jumlah_transaksi,
         shu_simpanan: shuSimpanan,
         shu_belanja: shuBelanja,
         shu_bagirata: shuBagiRata,
-        total_diterima: jumlahJasa
+        total_diterima: jumlahJasa,
+        persentase_shu: totalSHUDistribusi > 0
+          ? Number(((jumlahJasa / totalSHUDistribusi) * 100).toFixed(4))
+          : 0
       };
     });
 
@@ -505,6 +617,125 @@ const getLaporanSHU = async (req, res) => {
 
   } catch (error) {
     console.error('Error calculating SHU:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan pada server internal' });
+  }
+};
+
+// GET /api/laporan/riwayat-belanja-anggota?nrp=&tahun=&startDate=&endDate=&jenis_anggota=
+const getRiwayatBelanjaAnggota = async (req, res) => {
+  try {
+    const { nrp, tahun, startDate, endDate, jenis_anggota } = req.query;
+    const period = resolveOptionalPeriod({ tahun, startDate, endDate });
+    if (period.error) {
+      return res.status(400).json({ message: period.error });
+    }
+
+    const memberWhere = ['is_active = 1'];
+    const memberParams = [];
+    if (nrp) {
+      memberWhere.push('nrp = ?');
+      memberParams.push(String(nrp).trim());
+    }
+    if (jenis_anggota && jenis_anggota !== 'Semua') {
+      memberWhere.push('jenis_anggota = ?');
+      memberParams.push(String(jenis_anggota).trim());
+    }
+
+    const [anggotaRows] = await db.execute(
+      `SELECT nrp, nama, pangkat, jenis_anggota, COALESCE(simpanan, 0) AS simpanan
+       FROM anggota
+       WHERE ${memberWhere.join(' AND ')}
+       ORDER BY nama ASC`,
+      memberParams
+    );
+
+    if (nrp && anggotaRows.length === 0) {
+      return res.status(404).json({ message: 'Anggota dengan NRP tersebut tidak ditemukan' });
+    }
+
+    const { map: belanjaMap } = await fetchMemberSpendingSummary({
+      startDate: period.startDate,
+      endDate: period.endDate,
+      includeVoucher: true,
+      nrp
+    });
+
+    let totalSimpanan = 0;
+    let totalBelanja = 0;
+    let totalSwalayan = 0;
+    let totalGrosir = 0;
+    let totalVoucher = 0;
+    let totalTransaksi = 0;
+
+    const data = anggotaRows.map((a) => {
+      const simpanan = parseFloat(a.simpanan || 0);
+      const sp = belanjaMap.get(a.nrp) || {
+        total_belanja: 0,
+        belanja_swalayan: 0,
+        belanja_grosir: 0,
+        total_voucher_terpakai: 0,
+        jumlah_transaksi: 0,
+        transaksi_terakhir: null
+      };
+
+      totalSimpanan += simpanan;
+      totalBelanja += sp.total_belanja;
+      totalSwalayan += sp.belanja_swalayan;
+      totalGrosir += sp.belanja_grosir;
+      totalVoucher += sp.total_voucher_terpakai;
+      totalTransaksi += sp.jumlah_transaksi;
+
+      return {
+        nrp: a.nrp,
+        nama: a.nama,
+        pangkat: a.pangkat || '-',
+        jenis_anggota: a.jenis_anggota || 'Militer',
+        simpanan,
+        total_belanja: sp.total_belanja,
+        belanja_swalayan: sp.belanja_swalayan,
+        belanja_grosir: sp.belanja_grosir,
+        total_voucher_terpakai: sp.total_voucher_terpakai,
+        jumlah_transaksi: sp.jumlah_transaksi,
+        transaksi_terakhir: sp.transaksi_terakhir
+      };
+    });
+
+    data.sort((a, b) => b.total_belanja - a.total_belanja);
+
+    let detail_transaksi = [];
+    if (nrp) {
+      const trxWhere = ['nrp = ?', 'total_bayar > 0'];
+      const trxParams = [String(nrp).trim()];
+      if (period.startDate && period.endDate) {
+        trxWhere.push('DATE(waktu_transaksi) >= ? AND DATE(waktu_transaksi) <= ?');
+        trxParams.push(period.startDate, period.endDate);
+      }
+      const [trxRows] = await db.execute(
+        `SELECT id_transaksi, waktu_transaksi, jenis_transaksi, metode_pembayaran, total_bayar, COALESCE(dibayar_voucher, 0) AS dibayar_voucher
+         FROM transaksi
+         WHERE ${trxWhere.join(' AND ')}
+         ORDER BY waktu_transaksi DESC`,
+        trxParams
+      );
+      detail_transaksi = trxRows;
+    }
+
+    res.status(200).json({
+      periode: period.startDate ? { tahun: period.tahun, startDate: period.startDate, endDate: period.endDate } : null,
+      ringkasan: {
+        total_anggota_aktif: data.length,
+        total_simpanan_anggota: totalSimpanan,
+        total_belanja_anggota: totalBelanja,
+        total_belanja_swalayan: totalSwalayan,
+        total_belanja_grosir: totalGrosir,
+        total_voucher_terpakai: totalVoucher,
+        total_transaksi: totalTransaksi
+      },
+      data,
+      ...(nrp ? { detail_transaksi } : {})
+    });
+  } catch (error) {
+    console.error('Error fetching riwayat belanja anggota:', error);
     res.status(500).json({ message: 'Terjadi kesalahan pada server internal' });
   }
 };
@@ -739,6 +970,7 @@ module.exports = {
   getLaporanBulanan,
   getLaporanTahunan,
   getLaporanSHU,
+  getRiwayatBelanjaAnggota,
   getRekonsiliasiKas,
   submitRekonsiliasiKas,
   verifikasiRekonsiliasiKas

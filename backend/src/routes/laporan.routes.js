@@ -5,6 +5,7 @@ const {
   getLaporanBulanan,
   getLaporanTahunan,
   getLaporanSHU,
+  getRiwayatBelanjaAnggota,
   getRekonsiliasiKas,
   submitRekonsiliasiKas,
   verifikasiRekonsiliasiKas
@@ -35,5 +36,8 @@ router.get('/tahunan', getLaporanTahunan);
 
 // POST /api/laporan/shu
 router.post('/shu', getLaporanSHU);
+
+// GET /api/laporan/riwayat-belanja-anggota
+router.get('/riwayat-belanja-anggota', getRiwayatBelanjaAnggota);
 
 module.exports = router;
