@@ -444,7 +444,19 @@ Seluruh endpoint laporan dilindungi JWT dan role yang diizinkan (`Admin Sistem`,
 
 ### Endpoint Laporan Lainnya:
 - `GET /laporan/harian?tanggal=YYYY-MM-DD` - Ringkasan dan rincian transaksi harian (termasuk `total_voucher` & `uang_seharusnya_di_laci`).
-- `POST /laporan/shu` - Simulasi pembagian SHU anggota.
+- `POST /laporan/shu` - Menghitung simulasi & pembagian SHU anggota secara proporsional berdasarkan `anggota.simpanan`, akumulasi belanja NRP, dan bagi rata:
+  ```json
+  {
+    "total_shu": 494582400,
+    "porsi_simpanan": 50,
+    "porsi_belanja": 25,
+    "porsi_bagi_rata": 25,
+    "tahun": 2026,
+    "include_voucher": true
+  }
+  ```
+  *(Total `porsi_simpanan + porsi_belanja + porsi_bagi_rata` harus 100%; `tahun` atau `startDate`/`endDate` bersifat opsional).*
+- `GET /laporan/riwayat-belanja-anggota?nrp=&tahun=&startDate=&endDate=&jenis_anggota=` - Mengambil rekapitulasi akumulasi belanja per NRP (Swalayan, Grosir, pemakaian voucher, dan saldo simpanan) serta `detail_transaksi` jika `nrp` diisi.
 - `GET /laporan/rekonsiliasi-kas?tanggal=YYYY-MM-DD&id_kasir=&modal_awal=0` `[KASIR / ADMIN / PIMPINAN]` - Mengambil rekapitulasi penjualan shift/harian (`total_omzet`, `total_transaksi_tunai`, `total_voucher`, `total_non_tunai`, `uang_seharusnya_di_laci`) dan riwayat rekonsiliasi kas (Kasir otomatis ter-scope ke akunnya sendiri).
 - `POST /laporan/rekonsiliasi-kas` `[KASIR / ADMIN / PIMPINAN]` - Mengirim verifikasi uang fisik laci kasir:
   ```json
