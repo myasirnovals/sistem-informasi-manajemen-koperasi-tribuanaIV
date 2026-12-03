@@ -260,26 +260,28 @@ const getLaporanHarian = async (req, res) => {
       tanggal = now.toISOString().split('T')[0];
     }
 
-    // Omzet Penjualan Kasir (Total, Cash, Kredit, Grosir, Swalayan)
+    // Omzet Penjualan Kasir (Total, Cash, Kredit, Voucher, Uang Laci, Grosir, Swalayan)
     const [penjualan] = await db.execute(`
       SELECT 
         SUM(total_bayar) as total_omzet,
         SUM(CASE WHEN metode_pembayaran = 'Cash' THEN total_bayar ELSE 0 END) as total_cash,
-        SUM(CASE WHEN metode_pembayaran = 'Kredit' THEN total_bayar ELSE 0 END) as total_kredit,
+        SUM(CASE WHEN metode_pembayaran = 'Cash' THEN GREATEST(0, total_bayar - COALESCE(dibayar_voucher, 0)) ELSE 0 END) as uang_seharusnya_di_laci,
+        SUM(COALESCE(dibayar_voucher, 0)) as total_voucher,
+        SUM(CASE WHEN metode_pembayaran != 'Cash' THEN GREATEST(0, total_bayar - COALESCE(dibayar_voucher, 0)) ELSE 0 END) as total_kredit,
         SUM(CASE WHEN jenis_transaksi = 'Swalayan' THEN total_bayar ELSE 0 END) as total_swalayan,
         SUM(CASE WHEN jenis_transaksi = 'Grosir' THEN total_bayar ELSE 0 END) as total_grosir,
         COUNT(id_transaksi) as total_transaksi
-      FROM Transaksi 
+      FROM transaksi 
       WHERE DATE(waktu_transaksi) = ? AND total_bayar > 0
     `, [tanggal]);
 
     // Rincian transaksi hari ini
     const [transaksiRows] = await db.execute(`
-      SELECT t.id_transaksi, t.waktu_transaksi, t.total_bayar, t.metode_pembayaran, t.jenis_transaksi,
+      SELECT t.id_transaksi, t.waktu_transaksi, t.total_bayar, t.dibayar_voucher, t.metode_pembayaran, t.jenis_transaksi,
              p.nama_pengguna as nama_kasir, a.nama as nama_anggota
-      FROM Transaksi t
-      LEFT JOIN Pengguna p ON t.id_pengguna = p.id_pengguna
-      LEFT JOIN Anggota a ON t.nrp = a.nrp
+      FROM transaksi t
+      LEFT JOIN pengguna p ON t.id_pengguna = p.id_pengguna
+      LEFT JOIN anggota a ON t.nrp = a.nrp
       WHERE DATE(t.waktu_transaksi) = ?
       ORDER BY t.waktu_transaksi DESC
     `, [tanggal]);
@@ -507,9 +509,237 @@ const getLaporanSHU = async (req, res) => {
   }
 };
 
+const getTodayLocalIso = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+};
+
+const isCashierUser = async (user) => {
+  if (!user || !user.id_role) return false;
+  const [roles] = await db.execute('SELECT nama_role FROM role WHERE id_role = ?', [user.id_role]);
+  const roleName = (roles[0]?.nama_role || '').toLowerCase();
+  return roleName.includes('kasir');
+};
+
+/**
+ * Query system sales & voucher summary for cash drawer reconciliation.
+ */
+const queryRekonsiliasiSummary = async (tanggal, idKasir = null) => {
+  const whereClauses = ['DATE(waktu_transaksi) = ?', 'total_bayar > 0'];
+  const params = [tanggal];
+
+  if (idKasir !== null && idKasir !== undefined && idKasir !== '') {
+    whereClauses.push('id_pengguna = ?');
+    params.push(Number(idKasir));
+  }
+
+  const [rows] = await db.execute(`
+    SELECT
+      COALESCE(SUM(total_bayar), 0) AS total_omzet,
+      COALESCE(SUM(CASE WHEN metode_pembayaran = 'Cash' THEN GREATEST(0, total_bayar - COALESCE(dibayar_voucher, 0)) ELSE 0 END), 0) AS total_transaksi_tunai,
+      COALESCE(SUM(CASE WHEN metode_pembayaran = 'Cash' THEN total_bayar ELSE 0 END), 0) AS total_tunai_bruto,
+      COALESCE(SUM(COALESCE(dibayar_voucher, 0)), 0) AS total_voucher,
+      COALESCE(SUM(CASE WHEN metode_pembayaran != 'Cash' THEN GREATEST(0, total_bayar - COALESCE(dibayar_voucher, 0)) ELSE 0 END), 0) AS total_non_tunai,
+      COALESCE(SUM(CASE WHEN jenis_transaksi = 'Swalayan' THEN total_bayar ELSE 0 END), 0) AS total_swalayan,
+      COALESCE(SUM(CASE WHEN jenis_transaksi = 'Grosir' THEN total_bayar ELSE 0 END), 0) AS total_grosir,
+      COUNT(id_transaksi) AS jumlah_transaksi
+    FROM transaksi
+    WHERE ${whereClauses.join(' AND ')}
+  `, params);
+
+  const row = rows[0] || {};
+  return {
+    total_omzet: parseFloat(row.total_omzet || 0),
+    total_transaksi_tunai: parseFloat(row.total_transaksi_tunai || 0),
+    total_tunai_bruto: parseFloat(row.total_tunai_bruto || 0),
+    total_voucher: parseFloat(row.total_voucher || 0),
+    total_non_tunai: parseFloat(row.total_non_tunai || 0),
+    total_swalayan: parseFloat(row.total_swalayan || 0),
+    total_grosir: parseFloat(row.total_grosir || 0),
+    jumlah_transaksi: parseInt(row.jumlah_transaksi || 0, 10)
+  };
+};
+
+// GET /api/laporan/rekonsiliasi-kas?tanggal=YYYY-MM-DD&id_kasir=&modal_awal=0
+const getRekonsiliasiKas = async (req, res) => {
+  try {
+    const tanggal = req.query.tanggal || getTodayLocalIso();
+    if (!isValidIsoDate(tanggal)) {
+      return res.status(400).json({ message: 'Format tanggal harus YYYY-MM-DD' });
+    }
+
+    const modalAwal = Number(req.query.modal_awal || 0);
+    if (Number.isNaN(modalAwal) || modalAwal < 0) {
+      return res.status(400).json({ message: 'Nominal modal_awal tidak valid' });
+    }
+
+    const cashierOnly = await isCashierUser(req.user);
+    const scopedKasirId = cashierOnly
+      ? req.user.id_pengguna
+      : (req.query.id_kasir ? Number(req.query.id_kasir) : null);
+
+    const summary = await queryRekonsiliasiSummary(tanggal, scopedKasirId);
+    const uangSeharusnyaDiLaci = Number((modalAwal + summary.total_transaksi_tunai).toFixed(2));
+
+    const historyWhere = ['r.tanggal = ?'];
+    const historyParams = [tanggal];
+    if (scopedKasirId) {
+      historyWhere.push('r.id_kasir = ?');
+      historyParams.push(scopedKasirId);
+    }
+
+    const [riwayat] = await db.execute(`
+      SELECT r.*, k.nama_pengguna AS nama_kasir, k.username AS username_kasir,
+             v.nama_pengguna AS nama_verifikator
+      FROM rekonsiliasi_kas r
+      LEFT JOIN pengguna k ON r.id_kasir = k.id_pengguna
+      LEFT JOIN pengguna v ON r.id_verifikator = v.id_pengguna
+      WHERE ${historyWhere.join(' AND ')}
+      ORDER BY r.created_at DESC, r.id_rekonsiliasi DESC
+    `, historyParams);
+
+    res.status(200).json({
+      tanggal,
+      id_kasir: scopedKasirId,
+      ringkasan_kas: {
+        ...summary,
+        modal_awal: modalAwal,
+        uang_seharusnya_di_laci: uangSeharusnyaDiLaci
+      },
+      riwayat_rekonsiliasi: riwayat
+    });
+  } catch (error) {
+    console.error('Error fetching rekonsiliasi kas:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan pada server internal' });
+  }
+};
+
+// POST /api/laporan/rekonsiliasi-kas
+const submitRekonsiliasiKas = async (req, res) => {
+  try {
+    const {
+      tanggal = getTodayLocalIso(),
+      shift = 'Harian',
+      uang_fisik,
+      modal_awal = 0,
+      id_kasir,
+      catatan = null
+    } = req.body || {};
+
+    if (!isValidIsoDate(tanggal)) {
+      return res.status(400).json({ message: 'Format tanggal harus YYYY-MM-DD' });
+    }
+
+    if (uang_fisik === undefined || uang_fisik === null || uang_fisik === '') {
+      return res.status(400).json({ message: 'Nominal uang_fisik wajib diisi' });
+    }
+
+    const uangFisikNum = Number(uang_fisik);
+    const modalAwalNum = Number(modal_awal || 0);
+    if (Number.isNaN(uangFisikNum) || uangFisikNum < 0) {
+      return res.status(400).json({ message: 'Nominal uang_fisik tidak boleh negatif' });
+    }
+    if (Number.isNaN(modalAwalNum) || modalAwalNum < 0) {
+      return res.status(400).json({ message: 'Nominal modal_awal tidak boleh negatif' });
+    }
+
+    const cashierOnly = await isCashierUser(req.user);
+    const targetKasirId = cashierOnly
+      ? req.user.id_pengguna
+      : Number(id_kasir || (req.user ? req.user.id_pengguna : 1));
+
+    const summary = await queryRekonsiliasiSummary(tanggal, targetKasirId);
+    const uangSistem = Number((modalAwalNum + summary.total_transaksi_tunai).toFixed(2));
+    const selisih = Number((uangFisikNum - uangSistem).toFixed(2));
+    const status = selisih === 0 ? 'Sesuai' : (selisih > 0 ? 'Lebih' : 'Kurang');
+
+    const [result] = await db.execute(`
+      INSERT INTO rekonsiliasi_kas (
+        tanggal, shift, id_kasir, total_omzet, total_transaksi_tunai,
+        total_voucher, total_non_tunai, modal_awal, uang_sistem,
+        uang_fisik, selisih, status, status_verifikasi, catatan
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Menunggu Verifikasi', ?)
+    `, [
+      tanggal,
+      String(shift || 'Harian').trim(),
+      targetKasirId,
+      summary.total_omzet,
+      summary.total_transaksi_tunai,
+      summary.total_voucher,
+      summary.total_non_tunai,
+      modalAwalNum,
+      uangSistem,
+      uangFisikNum,
+      selisih,
+      status,
+      catatan ? String(catatan).trim() : null
+    ]);
+
+    res.status(201).json({
+      message: 'Rekonsiliasi kas harian berhasil disimpan',
+      data: {
+        id_rekonsiliasi: result.insertId,
+        tanggal,
+        shift: String(shift || 'Harian').trim(),
+        id_kasir: targetKasirId,
+        ...summary,
+        modal_awal: modalAwalNum,
+        uang_sistem: uangSistem,
+        uang_fisik: uangFisikNum,
+        selisih,
+        status,
+        status_verifikasi: 'Menunggu Verifikasi',
+        catatan: catatan ? String(catatan).trim() : null
+      }
+    });
+  } catch (error) {
+    console.error('Error submitting rekonsiliasi kas:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan pada server internal' });
+  }
+};
+
+// PUT /api/laporan/rekonsiliasi-kas/:id/verifikasi
+const verifikasiRekonsiliasiKas = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { catatan } = req.body || {};
+    const idVerifikator = req.user ? req.user.id_pengguna : null;
+
+    const [existing] = await db.execute(
+      'SELECT id_rekonsiliasi FROM rekonsiliasi_kas WHERE id_rekonsiliasi = ?',
+      [id]
+    );
+    if (existing.length === 0) {
+      return res.status(404).json({ message: 'Data rekonsiliasi kas tidak ditemukan' });
+    }
+
+    await db.execute(`
+      UPDATE rekonsiliasi_kas
+      SET status_verifikasi = 'Terverifikasi',
+          id_verifikator = ?,
+          verified_at = NOW(),
+          catatan = COALESCE(?, catatan)
+      WHERE id_rekonsiliasi = ?
+    `, [idVerifikator, catatan ? String(catatan).trim() : null, id]);
+
+    res.status(200).json({
+      message: 'Rekonsiliasi kas berhasil diverifikasi',
+      id_rekonsiliasi: Number(id),
+      status_verifikasi: 'Terverifikasi',
+      id_verifikator: idVerifikator
+    });
+  } catch (error) {
+    console.error('Error verifying rekonsiliasi kas:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan pada server internal' });
+  }
+};
+
 module.exports = {
   getLaporanHarian,
   getLaporanBulanan,
   getLaporanTahunan,
-  getLaporanSHU
+  getLaporanSHU,
+  getRekonsiliasiKas,
+  submitRekonsiliasiKas,
+  verifikasiRekonsiliasiKas
 };
