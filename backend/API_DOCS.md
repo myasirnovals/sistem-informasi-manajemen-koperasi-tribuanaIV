@@ -381,3 +381,67 @@ Endpoint standar CRUD untuk mengelola hak akses (`Role`) dan Pengguna (`Pengguna
     ]
   }
   ```
+
+---
+
+## 9. Laporan Manajemen (`/api/laporan`)
+Seluruh endpoint laporan dilindungi JWT dan role yang diizinkan (`Admin Sistem`, `Admin Penjualan`, `Supervisor`, `Pimpinan`).
+
+### `GET /laporan/bulanan`
+- **Query Parameters**:
+  - Mode Filter Bulan & Tahun (Direkomendasikan): `?bulan=8&tahun=2026`
+  - Mode Rentang Tanggal (Backward Compatible): `?startDate=2026-08-01&endDate=2026-08-31`
+- **Response (200 OK)**:
+  ```json
+  {
+    "periode": {
+      "bulan": 8,
+      "tahun": 2026,
+      "nama_bulan": "Agustus",
+      "startDate": "2026-08-01",
+      "endDate": "2026-08-31"
+    },
+    "ringkasan": {
+      "total_omzet": 1000000,
+      "total_keuntungan": 200000,
+      "total_margin_laba": 200000,
+      "persentase_margin": 20,
+      "total_pengeluaran": 400000,
+      "laba_bersih_arus_kas": 600000,
+      "total_cash": 950000,
+      "total_kredit": 50000,
+      "total_swalayan": 400000,
+      "total_grosir": 600000,
+      "total_transaksi": 8
+    },
+    "tren_harian": [
+      {
+        "tanggal": "2026-08-01",
+        "hari": 1,
+        "total_omzet": 250000,
+        "total_keuntungan": 50000,
+        "margin_laba": 50000,
+        "persentase_margin": 20,
+        "total_cash": 200000,
+        "total_kredit": 50000,
+        "total_swalayan": 150000,
+        "total_grosir": 100000,
+        "total_pengeluaran": 0,
+        "jumlah_transaksi": 3
+      }
+    ],
+    "penjualan": [],
+    "pembelian": []
+  }
+  ```
+
+### `GET /laporan/tahunan`
+- **Query Parameters**:
+  - Mode Filter Tahun (Direkomendasikan): `?tahun=2026`
+  - Mode Rentang Tanggal (Backward Compatible): `?startDate=2026-01-01&endDate=2026-12-31`
+- **Response (200 OK)**:
+  - Mengembalikan `periode`, `ringkasan` (total omzet, `total_margin_laba`, `persentase_margin`, unit swalayan/grosir, pengeluaran), `tren_bulanan` (12 bulan lengkap `Januari` s/d `Desember`), serta `penjualan` & `pembelian`.
+
+### Endpoint Laporan Lainnya:
+- `GET /laporan/harian?tanggal=YYYY-MM-DD` - Ringkasan dan rincian transaksi harian.
+- `POST /laporan/shu` - Simulasi pembagian SHU anggota.
