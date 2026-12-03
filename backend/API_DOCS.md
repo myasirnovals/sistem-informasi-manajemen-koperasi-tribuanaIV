@@ -443,5 +443,17 @@ Seluruh endpoint laporan dilindungi JWT dan role yang diizinkan (`Admin Sistem`,
   - Mengembalikan `periode`, `ringkasan` (total omzet, `total_margin_laba`, `persentase_margin`, unit swalayan/grosir, pengeluaran), `tren_bulanan` (12 bulan lengkap `Januari` s/d `Desember`), serta `penjualan` & `pembelian`.
 
 ### Endpoint Laporan Lainnya:
-- `GET /laporan/harian?tanggal=YYYY-MM-DD` - Ringkasan dan rincian transaksi harian.
+- `GET /laporan/harian?tanggal=YYYY-MM-DD` - Ringkasan dan rincian transaksi harian (termasuk `total_voucher` & `uang_seharusnya_di_laci`).
 - `POST /laporan/shu` - Simulasi pembagian SHU anggota.
+- `GET /laporan/rekonsiliasi-kas?tanggal=YYYY-MM-DD&id_kasir=&modal_awal=0` `[KASIR / ADMIN / PIMPINAN]` - Mengambil rekapitulasi penjualan shift/harian (`total_omzet`, `total_transaksi_tunai`, `total_voucher`, `total_non_tunai`, `uang_seharusnya_di_laci`) dan riwayat rekonsiliasi kas (Kasir otomatis ter-scope ke akunnya sendiri).
+- `POST /laporan/rekonsiliasi-kas` `[KASIR / ADMIN / PIMPINAN]` - Mengirim verifikasi uang fisik laci kasir:
+  ```json
+  {
+    "tanggal": "2026-08-15",
+    "shift": "Pagi",
+    "modal_awal": 100000,
+    "uang_fisik": 400000,
+    "catatan": "Setoran shift pagi"
+  }
+  ```
+- `PUT /laporan/rekonsiliasi-kas/:id/verifikasi` `[ADMIN SISTEM / SUPERVISOR / PIMPINAN]` - Verifikasi akhir oleh Bendahara/Pimpinan.
