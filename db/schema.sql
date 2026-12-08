@@ -33,6 +33,8 @@ CREATE TABLE `barang` (
   `satuan_swalayan` varchar(20) DEFAULT NULL,
   `satuan_grosir` varchar(20) DEFAULT NULL,
   `stok_minimal` int DEFAULT '10',
+  `min_beli` int DEFAULT '1',
+  `isi_koli` int DEFAULT '1',
   `is_konsinyasi` tinyint(1) DEFAULT '0',
   `is_active` tinyint(1) DEFAULT '1',
   PRIMARY KEY (`id_barang`),
@@ -49,6 +51,7 @@ CREATE TABLE `detail_pembelian` (
   `id_barang` int DEFAULT NULL,
   `snapshot_nama_barang` varchar(255) NOT NULL,
   `jumlah` int NOT NULL,
+  `jumlah_dimutasi` int NOT NULL DEFAULT '0',
   `harga_satuan` decimal(15,2) NOT NULL,
   `subtotal` decimal(15,2) NOT NULL,
   PRIMARY KEY (`id_detail`),
@@ -80,7 +83,7 @@ DROP TABLE IF EXISTS pembelian;
 CREATE TABLE `pembelian` (
   `id_pembelian` int NOT NULL AUTO_INCREMENT,
   `kategori` enum('Swalayan','Grosir') NOT NULL,
-  `status` enum('Menunggu','Diterima','Dimutasi','Ditunda') DEFAULT 'Menunggu',
+  `status` enum('Belum di Order','Menunggu','Dipesan','Diterima','Dimutasi','Ditunda','Batal') DEFAULT 'Belum di Order',
   `waktu_pembelian` datetime DEFAULT CURRENT_TIMESTAMP,
   `metode_pembayaran` enum('Cash','Tempo') DEFAULT 'Cash',
   `jatuh_tempo` date DEFAULT NULL,
@@ -88,6 +91,8 @@ CREATE TABLE `pembelian` (
   `id_supplier` int NOT NULL,
   `id_pengguna` int NOT NULL,
   `total_biaya` decimal(15,2) DEFAULT '0.00',
+  `catatan_gudang` text,
+  `keterangan_mutasi` text,
   PRIMARY KEY (`id_pembelian`),
   KEY `id_supplier` (`id_supplier`),
   KEY `id_pengguna` (`id_pengguna`),
@@ -134,7 +139,7 @@ CREATE TABLE `transaksi` (
   `total_bayar` decimal(15,2) DEFAULT '0.00',
   `total_keuntungan` decimal(15,2) DEFAULT '0.00',
   `dibayar_voucher` decimal(15,2) DEFAULT '0.00',
-  `metode_pembayaran` enum('Cash','Kredit') DEFAULT 'Cash',
+  `metode_pembayaran` enum('Cash','Kredit','QRIS','Transfer Bank') DEFAULT 'Cash',
   `jenis_transaksi` varchar(50) DEFAULT NULL,
   `id_pengguna` int DEFAULT NULL,
   `nrp` varchar(50) DEFAULT NULL,
@@ -194,6 +199,72 @@ CREATE TABLE `rekonsiliasi_kas` (
   KEY `fk_rekon_verifikator` (`id_verifikator`),
   CONSTRAINT `fk_rekon_kasir` FOREIGN KEY (`id_kasir`) REFERENCES `pengguna` (`id_pengguna`),
   CONSTRAINT `fk_rekon_verifikator` FOREIGN KEY (`id_verifikator`) REFERENCES `pengguna` (`id_pengguna`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+DROP TABLE IF EXISTS jurnal_akuntansi;
+CREATE TABLE `jurnal_akuntansi` (
+  `id_jurnal` int NOT NULL AUTO_INCREMENT,
+  `tanggal` datetime DEFAULT CURRENT_TIMESTAMP,
+  `keterangan` varchar(255) NOT NULL,
+  `akun_debit` varchar(100) NOT NULL,
+  `akun_kredit` varchar(100) NOT NULL,
+  `nominal` decimal(15,2) NOT NULL,
+  `id_transaksi_referensi` int DEFAULT NULL,
+  `jenis_referensi` enum('Penjualan','Pembelian','Pelunasan Hutang','Manual') DEFAULT 'Manual',
+  PRIMARY KEY (`id_jurnal`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+DROP TABLE IF EXISTS hutang_supplier;
+CREATE TABLE `hutang_supplier` (
+  `id_hutang` int NOT NULL AUTO_INCREMENT,
+  `id_pembelian` int NOT NULL,
+  `id_supplier` int NOT NULL,
+  `total_hutang` decimal(15,2) NOT NULL DEFAULT '0.00',
+  `sisa_hutang` decimal(15,2) NOT NULL DEFAULT '0.00',
+  `tanggal_jatuh_tempo` date DEFAULT NULL,
+  `status_lunas` enum('Belum Lunas','Sebagian','Lunas') DEFAULT 'Belum Lunas',
+  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id_hutang`),
+  KEY `idx_hutang_pembelian` (`id_pembelian`),
+  KEY `idx_hutang_supplier` (`id_supplier`),
+  CONSTRAINT `fk_hutang_pembelian` FOREIGN KEY (`id_pembelian`) REFERENCES `pembelian` (`id_pembelian`) ON DELETE CASCADE,
+  CONSTRAINT `fk_hutang_supplier` FOREIGN KEY (`id_supplier`) REFERENCES `supplier` (`id_supplier`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+DROP TABLE IF EXISTS riwayat_cicilan_hutang;
+CREATE TABLE `riwayat_cicilan_hutang` (
+  `id_cicilan` int NOT NULL AUTO_INCREMENT,
+  `id_hutang` int NOT NULL,
+  `nominal_bayar` decimal(15,2) NOT NULL,
+  `metode_pembayaran` varchar(50) DEFAULT 'Transfer',
+  `keterangan` text,
+  `tanggal_bayar` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id_cicilan`),
+  KEY `idx_cicilan_hutang` (`id_hutang`),
+  CONSTRAINT `fk_cicilan_hutang` FOREIGN KEY (`id_hutang`) REFERENCES `hutang_supplier` (`id_hutang`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+DROP TABLE IF EXISTS pengaturan_voucher;
+CREATE TABLE `pengaturan_voucher` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `tanggal_distribusi` int DEFAULT '1',
+  `nominal_voucher` decimal(15,2) DEFAULT '100000.00',
+  `is_otomatis` enum('aktif','nonaktif') DEFAULT 'aktif',
+  `terakhir_distribusi` date DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+DROP TABLE IF EXISTS log_distribusi_voucher;
+CREATE TABLE `log_distribusi_voucher` (
+  `id_log` int NOT NULL AUTO_INCREMENT,
+  `tanggal_distribusi` datetime DEFAULT CURRENT_TIMESTAMP,
+  `bulan_tahun` varchar(50) DEFAULT NULL,
+  `jumlah_penerima` int DEFAULT '0',
+  `total_nominal` decimal(15,2) DEFAULT '0.00',
+  `metode` enum('Otomatis','Manual') DEFAULT 'Manual',
+  `eksekutor` varchar(100) DEFAULT 'Sistem',
+  PRIMARY KEY (`id_log`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 SET FOREIGN_KEY_CHECKS=1;

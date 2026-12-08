@@ -1,0 +1,114 @@
+const db = require('../src/config/db');
+
+async function columnExists(connection, tableName, columnName) {
+  const [rows] = await connection.query(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+    [tableName, columnName]
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Synchronize missing tables/columns/enums referenced by controllers with schema.sql.
+ * @param {object} [externalConn]
+ */
+async function migrateSchemaSync(externalConn = null) {
+  const connection = externalConn || (await db.getConnection());
+  const shouldRelease = !externalConn;
+
+  try {
+    if (!(await columnExists(connection, 'barang', 'min_beli'))) {
+      await connection.query("ALTER TABLE barang ADD COLUMN min_beli INT DEFAULT '1' AFTER stok_minimal");
+    }
+    if (!(await columnExists(connection, 'barang', 'isi_koli'))) {
+      await connection.query("ALTER TABLE barang ADD COLUMN isi_koli INT DEFAULT '1' AFTER min_beli");
+    }
+    if (!(await columnExists(connection, 'detail_pembelian', 'jumlah_dimutasi'))) {
+      await connection.query("ALTER TABLE detail_pembelian ADD COLUMN jumlah_dimutasi INT NOT NULL DEFAULT '0' AFTER jumlah");
+    }
+    if (!(await columnExists(connection, 'pembelian', 'catatan_gudang'))) {
+      await connection.query('ALTER TABLE pembelian ADD COLUMN catatan_gudang TEXT NULL AFTER total_biaya');
+    }
+    if (!(await columnExists(connection, 'pembelian', 'keterangan_mutasi'))) {
+      await connection.query('ALTER TABLE pembelian ADD COLUMN keterangan_mutasi TEXT NULL AFTER catatan_gudang');
+    }
+
+    await connection.query(
+      "ALTER TABLE pembelian MODIFY COLUMN status ENUM('Belum di Order','Menunggu','Dipesan','Diterima','Dimutasi','Ditunda','Batal') DEFAULT 'Belum di Order'"
+    );
+    await connection.query(
+      "ALTER TABLE transaksi MODIFY COLUMN metode_pembayaran ENUM('Cash','Kredit','QRIS','Transfer Bank') DEFAULT 'Cash'"
+    );
+
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS jurnal_akuntansi (
+        id_jurnal int NOT NULL AUTO_INCREMENT,
+        tanggal datetime DEFAULT CURRENT_TIMESTAMP,
+        keterangan varchar(255) NOT NULL,
+        akun_debit varchar(100) NOT NULL,
+        akun_kredit varchar(100) NOT NULL,
+        nominal decimal(15,2) NOT NULL,
+        id_transaksi_referensi int DEFAULT NULL,
+        jenis_referensi enum('Penjualan','Pembelian','Pelunasan Hutang','Manual') DEFAULT 'Manual',
+        PRIMARY KEY (id_jurnal)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+    `);
+
+    await connection.query(
+      "ALTER TABLE jurnal_akuntansi MODIFY COLUMN jenis_referensi ENUM('Penjualan','Pembelian','Pelunasan Hutang','Manual') DEFAULT 'Manual'"
+    );
+
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS hutang_supplier (
+        id_hutang int NOT NULL AUTO_INCREMENT,
+        id_pembelian int NOT NULL,
+        id_supplier int NOT NULL,
+        total_hutang decimal(15,2) NOT NULL DEFAULT '0.00',
+        sisa_hutang decimal(15,2) NOT NULL DEFAULT '0.00',
+        tanggal_jatuh_tempo date DEFAULT NULL,
+        status_lunas enum('Belum Lunas','Sebagian','Lunas') DEFAULT 'Belum Lunas',
+        created_at datetime DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id_hutang),
+        KEY idx_hutang_pembelian (id_pembelian),
+        KEY idx_hutang_supplier (id_supplier),
+        CONSTRAINT fk_hutang_pembelian FOREIGN KEY (id_pembelian) REFERENCES pembelian (id_pembelian) ON DELETE CASCADE,
+        CONSTRAINT fk_hutang_supplier FOREIGN KEY (id_supplier) REFERENCES supplier (id_supplier) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+    `);
+
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS riwayat_cicilan_hutang (
+        id_cicilan int NOT NULL AUTO_INCREMENT,
+        id_hutang int NOT NULL,
+        nominal_bayar decimal(15,2) NOT NULL,
+        metode_pembayaran varchar(50) DEFAULT 'Transfer',
+        keterangan text,
+        tanggal_bayar datetime DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id_cicilan),
+        KEY idx_cicilan_hutang (id_hutang),
+        CONSTRAINT fk_cicilan_hutang FOREIGN KEY (id_hutang) REFERENCES hutang_supplier (id_hutang) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+    `);
+  } finally {
+    if (shouldRelease && connection && typeof connection.release === 'function') {
+      connection.release();
+    }
+  }
+}
+
+if (require.main === module) {
+  migrateSchemaSync()
+    .then(() => {
+      console.log('Sinkronisasi skema database berhasil.');
+      process.exit(0);
+    })
+    .catch((err) => {
+      console.error('Sinkronisasi skema gagal:', err);
+      process.exit(1);
+    });
+}
+
+module.exports = {
+  migrateSchemaSync
+};

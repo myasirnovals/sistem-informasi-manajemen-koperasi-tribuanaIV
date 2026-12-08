@@ -8,6 +8,6 @@ CREATE TABLE `jurnal_akuntansi` (
   `akun_kredit` varchar(100) NOT NULL,
   `nominal` decimal(15,2) NOT NULL,
   `id_transaksi_referensi` int DEFAULT NULL,
-  `jenis_referensi` enum('Penjualan', 'Pembelian', 'Manual') DEFAULT 'Manual',
+  `jenis_referensi` enum('Penjualan', 'Pembelian', 'Pelunasan Hutang', 'Manual') DEFAULT 'Manual',
   PRIMARY KEY (`id_jurnal`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

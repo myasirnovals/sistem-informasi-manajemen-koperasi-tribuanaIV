@@ -104,20 +104,45 @@ const register = async (req, res) => {
 
 const resetPassword = async (req, res) => {
   try {
-    const { username, new_password } = req.body;
+    const { username, current_password, new_password } = req.body || {};
+    const targetUsername = String(username || req.user?.username || '').trim();
 
-    if (!username || !new_password) {
-      return res.status(400).json({ message: 'Username dan password baru wajib diisi' });
+    if (!targetUsername || !new_password || String(new_password).trim().length < 6) {
+      return res.status(400).json({ message: 'Username dan password baru (min. 6 karakter) wajib diisi' });
     }
 
-    const [rows] = await db.execute('SELECT username FROM Pengguna WHERE username = ?', [username]);
+    const callerId = req.user?.id_pengguna;
+    const callerRoleId = req.user?.id_role;
+    if (!callerId || !callerRoleId) {
+      return res.status(401).json({ message: 'Autentikasi diperlukan untuk mengubah password' });
+    }
+
+    const [roleRows] = await db.execute('SELECT nama_role FROM Role WHERE id_role = ?', [callerRoleId]);
+    const callerRoleName = String(roleRows[0]?.nama_role || '').trim().toLowerCase();
+    const isAdminSistem = callerRoleName === 'admin sistem';
+
+    const [rows] = await db.execute('SELECT id_pengguna, username, password FROM Pengguna WHERE username = ?', [targetUsername]);
     if (rows.length === 0) {
       return res.status(404).json({ message: 'Username tidak ditemukan' });
     }
+    const targetUser = rows[0];
 
-    const hashedPassword = await bcrypt.hash(new_password, 10);
+    if (!isAdminSistem) {
+      if (targetUser.id_pengguna !== callerId) {
+        return res.status(403).json({ message: 'Anda tidak berhak mengubah password pengguna lain' });
+      }
+      if (!current_password) {
+        return res.status(400).json({ message: 'Password saat ini wajib diisi' });
+      }
+      const isCurrentValid = await bcrypt.compare(String(current_password), targetUser.password);
+      if (!isCurrentValid && current_password !== targetUser.password) {
+        return res.status(401).json({ message: 'Password saat ini salah' });
+      }
+    }
 
-    await db.execute('UPDATE Pengguna SET password = ? WHERE username = ?', [hashedPassword, username]);
+    const hashedPassword = await bcrypt.hash(String(new_password), 10);
+
+    await db.execute('UPDATE Pengguna SET password = ? WHERE id_pengguna = ?', [hashedPassword, targetUser.id_pengguna]);
 
     res.status(200).json({ message: 'Password berhasil direset' });
 
