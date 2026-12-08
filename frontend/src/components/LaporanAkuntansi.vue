@@ -31,6 +31,11 @@ ChartJS.register(
 const activeTab = ref('Laporan Harian'); // 'Laporan Harian', 'Laporan Bulanan', 'Laporan Tahunan', 'Laporan SHU Anggota'
 
 // Format helper
+const pad2 = (n) => String(n).padStart(2, '0');
+const formatLocalIsoDate = (dateObj = new Date()) => {
+  return `${dateObj.getFullYear()}-${pad2(dateObj.getMonth() + 1)}-${pad2(dateObj.getDate())}`;
+};
+
 const formatRupiah = (angka) => {
   return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(angka || 0);
 };
@@ -49,7 +54,7 @@ const months = [
 // ------------------------------------
 // STATE LAPORAN HARIAN
 // ------------------------------------
-const tanggalFilter = ref(new Date().toISOString().split('T')[0]);
+const tanggalFilter = ref(formatLocalIsoDate());
 const isLoadingHarian = ref(false);
 const harianData = ref({
   ringkasan: { penjualan: {}, pembelian: {} },
@@ -71,20 +76,33 @@ const fetchLaporanHarian = async () => {
 // Void Transaksi (Di Laporan Harian)
 const isVoidModalOpen = ref(false);
 const transaksiToVoid = ref(null);
+const voidSupervisorPin = ref('');
+const voidAlasan = ref('');
 const isSubmittingVoid = ref(false);
 
 const bukaModalVoid = (trx) => {
   transaksiToVoid.value = trx;
+  voidSupervisorPin.value = '';
+  voidAlasan.value = '';
   isVoidModalOpen.value = true;
 };
 const tutupModalVoid = () => {
   isVoidModalOpen.value = false;
   transaksiToVoid.value = null;
+  voidSupervisorPin.value = '';
+  voidAlasan.value = '';
 };
 const submitVoid = async () => {
+  if (!voidAlasan.value.trim() || !voidSupervisorPin.value.trim()) {
+    alert('Alasan pembatalan dan PIN supervisor wajib diisi.');
+    return;
+  }
   try {
     isSubmittingVoid.value = true;
-    await api.post(`/transaksi/${transaksiToVoid.value.id_transaksi}/void`);
+    await api.post(`/transaksi/${transaksiToVoid.value.id_transaksi}/void`, {
+      alasan: voidAlasan.value.trim(),
+      supervisor_pin: voidSupervisorPin.value.trim()
+    });
     alert('Transaksi berhasil dibatalkan (Void).');
     tutupModalVoid();
     await fetchLaporanHarian();
@@ -128,8 +146,8 @@ const harianMetodeChartData = computed(() => {
 // ------------------------------------
 const now = new Date();
 const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-const startDateBulanan = ref(firstDayOfMonth.toISOString().split('T')[0]);
-const endDateBulanan = ref(now.toISOString().split('T')[0]);
+const startDateBulanan = ref(formatLocalIsoDate(firstDayOfMonth));
+const endDateBulanan = ref(formatLocalIsoDate(now));
 const isLoadingBulanan = ref(false);
 const bulananData = ref({ penjualan: [], pembelian: [] });
 
@@ -155,19 +173,21 @@ const setPresetBulanan = (preset) => {
     start.setDate(end.getDate() - 30);
   }
   
-  startDateBulanan.value = start.toISOString().split('T')[0];
-  endDateBulanan.value = end.toISOString().split('T')[0];
+  startDateBulanan.value = formatLocalIsoDate(start);
+  endDateBulanan.value = formatLocalIsoDate(end);
   fetchLaporanBulanan();
 };
 
 // Combine data for daily rows
 const rekapHarianBulanan = computed(() => {
   const rekap = [];
-  let current = new Date(startDateBulanan.value);
-  const end = new Date(endDateBulanan.value);
+  const [sy, sm, sd] = startDateBulanan.value.split('-').map(Number);
+  const [ey, em, ed] = endDateBulanan.value.split('-').map(Number);
+  let current = new Date(sy, sm - 1, sd);
+  const end = new Date(ey, em - 1, ed);
   
   while (current <= end) {
-    const dateStr = current.toISOString().split('T')[0];
+    const dateStr = formatLocalIsoDate(current);
     const jual = bulananData.value.penjualan.find(p => p.tanggal === dateStr) || {};
     const beli = bulananData.value.pembelian.find(p => p.tanggal === dateStr) || {};
     
@@ -220,8 +240,8 @@ const bulananChartData = computed(() => {
 // STATE LAPORAN TAHUNAN
 // ------------------------------------
 const firstDayOfYear = new Date(now.getFullYear(), 0, 1);
-const startDateTahunan = ref(firstDayOfYear.toISOString().split('T')[0]);
-const endDateTahunan = ref(now.toISOString().split('T')[0]);
+const startDateTahunan = ref(formatLocalIsoDate(firstDayOfYear));
+const endDateTahunan = ref(formatLocalIsoDate(now));
 const isLoadingTahunan = ref(false);
 const tahunanData = ref({ penjualan: [], pembelian: [] });
 
@@ -247,21 +267,20 @@ const setPresetTahunan = (preset) => {
     start.setDate(end.getDate() - 365);
   }
   
-  startDateTahunan.value = start.toISOString().split('T')[0];
-  endDateTahunan.value = end.toISOString().split('T')[0];
+  startDateTahunan.value = formatLocalIsoDate(start);
+  endDateTahunan.value = formatLocalIsoDate(end);
   fetchLaporanTahunan();
 };
 
 const rekapBulananTahunan = computed(() => {
   const rekap = [];
-  let current = new Date(startDateTahunan.value);
-  const end = new Date(endDateTahunan.value);
-  
-  current.setDate(1);
-  end.setDate(1); 
+  const [sy, sm] = startDateTahunan.value.split('-').map(Number);
+  const [ey, em] = endDateTahunan.value.split('-').map(Number);
+  let current = new Date(sy, sm - 1, 1);
+  const end = new Date(ey, em - 1, 1);
   
   while (current <= end) {
-    const monthStr = current.toISOString().split('T')[0].substring(0, 7);
+    const monthStr = `${current.getFullYear()}-${pad2(current.getMonth() + 1)}`;
     const jual = tahunanData.value.penjualan.find(p => p.bulan === monthStr) || {};
     const beli = tahunanData.value.pembelian.find(p => p.bulan === monthStr) || {};
     
@@ -762,7 +781,7 @@ onMounted(() => {
               </thead>
               <tbody>
                 <tr v-if="isLoadingTahunan">
-                  <td colspan="4" class="px-6 py-12 text-center text-slate-400">Memuat data...</td>
+                  <td colspan="3" class="px-6 py-12 text-center text-slate-400">Memuat data...</td>
                 </tr>
                 <tr v-else v-for="(item, idx) in rekapBulananTahunan" :key="idx" class="border-b border-slate-100 hover:bg-slate-50 transition-colors">
                   <td class="px-6 py-4 font-semibold text-slate-800">{{ item.bulan_nama }}</td>
@@ -862,8 +881,16 @@ onMounted(() => {
         </div>
         
         <div class="p-6 flex flex-col gap-4">
-          <div class="bg-slate-50 p-3 rounded text-sm text-slate-700 border border-slate-200 mb-2">
+          <div class="bg-slate-50 p-3 rounded text-sm text-slate-700 border border-slate-200 mb-1">
             Anda akan membatalkan Transaksi <b>#TRX-{{ transaksiToVoid?.id_transaksi }}</b> senilai <b>{{ formatRupiah(transaksiToVoid?.total_bayar) }}</b>. Stok barang akan dikembalikan dan jurnal akuntansi pembalik akan dicatat. Tindakan ini memerlukan otorisasi Supervisor/Admin.
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Alasan Pembatalan <span class="text-red-500">*</span></label>
+            <input type="text" v-model="voidAlasan" placeholder="Contoh: Kesalahan input transaksi" class="w-full border border-slate-300 px-3 py-2 rounded-md text-sm focus:outline-none focus:border-red-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">PIN Supervisor / Admin Sistem <span class="text-red-500">*</span></label>
+            <input type="password" v-model="voidSupervisorPin" placeholder="Masukkan PIN supervisor" class="w-full border border-slate-300 px-3 py-2 rounded-md text-sm focus:outline-none focus:border-red-500">
           </div>
         </div>
 

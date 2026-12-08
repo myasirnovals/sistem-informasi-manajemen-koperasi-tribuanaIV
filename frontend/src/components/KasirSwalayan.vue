@@ -1,6 +1,9 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue';
 import api from '../services/api';
+import { useAuthStore } from '../stores/auth';
+
+const authStore = useAuthStore();
 
 // ==========================================
 // DATA DARI DATABASE
@@ -296,7 +299,7 @@ const prosesTransaksi = async () => {
       id_transaksi: response.data.id_transaksi || Date.now(),
       waktu: new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }),
       jenis: 'SWALAYAN',
-      kasir: localStorage.getItem('user_nama') || 'Kasir Swalayan',
+      kasir: authStore.user?.nama_pengguna || authStore.user?.username || 'Kasir Swalayan',
       anggota: selectedAnggotaObj.value ? { nama: selectedAnggotaObj.value.nama, nrp: selectedAnggotaObj.value.nrp } : null,
       items: JSON.parse(JSON.stringify(keranjang.value)),
       subtotal: subtotalBelanja.value,
