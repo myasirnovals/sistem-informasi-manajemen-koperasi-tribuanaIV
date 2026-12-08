@@ -130,6 +130,17 @@ Semua API tersedia di bawah *base URL*: `http://localhost:3000/api`
 - `GET /barang/:id` - Detail satu barang.
 - `PUT /barang/:id` `[ADMIN ONLY]` - Update barang.
 - `DELETE /barang/:id` `[ADMIN ONLY]` - Hapus permanen (Hard Delete) barang (Jika belum pernah ditransaksikan/dijadikan foreign key ketat).
+- `POST /barang/mutasi` `[ADMIN SISTEM / ADMIN GUDANG / ADMIN PENJUALAN]` - Memindahkan stok dari `stok_gudang` ke `stok_swalayan` atau `stok_grosir` secara atomik dan mencatat bukti mutasi ke `mutasi_stok`:
+  ```json
+  {
+    "id_barang": 1,
+    "jumlah": 10,
+    "tujuan": "Swalayan",
+    "catatan": "Isi ulang rak depan"
+  }
+  ```
+- `GET /barang/mutasi?tujuan=&search=&limit=50` `[ADMIN SISTEM / ADMIN GUDANG / ADMIN PENJUALAN]` - Mengambil riwayat mutasi stok beserta kode bukti mutasi.
+- `GET /barang/mutasi/:id` `[ADMIN SISTEM / ADMIN GUDANG / ADMIN PENJUALAN]` - Detail bukti mutasi stok tunggal.
 
 ---
 

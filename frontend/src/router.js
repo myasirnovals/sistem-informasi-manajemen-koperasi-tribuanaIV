@@ -8,6 +8,7 @@ import KelolaAnggota from './components/KelolaAnggota.vue'
 import KelolaSupplier from './components/KelolaSupplier.vue'
 
 import PembelianGudang from './components/PembelianGudang.vue'
+import MutasiStok from './components/MutasiStok.vue'
 import LaporanAkuntansi from './components/LaporanAkuntansi.vue'
 import KelolaPengguna from './components/KelolaPengguna.vue'
 import KasirSwalayan from './components/KasirSwalayan.vue'
@@ -23,6 +24,7 @@ const routes = [
     { path: '/kelola-supplier', component: KelolaSupplier, meta: { requiresAuth: true } },
 
     { path: '/pembelian', component: PembelianGudang, meta: { requiresAuth: true } },
+    { path: '/mutasi-stok', component: MutasiStok, meta: { requiresAuth: true } },
     { path: '/laporan-akuntansi', component: LaporanAkuntansi, meta: { requiresAuth: true } },
     { path: '/kelola-pengguna', component: KelolaPengguna, meta: { requiresAuth: true } },
     { path: '/kasir-swalayan', component: KasirSwalayan, meta: { requiresAuth: true } },

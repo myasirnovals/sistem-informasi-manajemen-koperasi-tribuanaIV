@@ -1,12 +1,32 @@
+const crypto = require('crypto');
 const db = require('../config/db');
+const { migrateMutasiStok } = require('../../migrations/migration_mutasi_stok');
+
+const VALID_MUTASI_TUJUAN = {
+  Swalayan: 'stok_swalayan',
+  Grosir: 'stok_grosir'
+};
+
+/**
+ * Generate a unique receipt code for warehouse-to-store stock mutations.
+ * @returns {string}
+ */
+const generateKodeMutasi = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `MUT-${y}${m}${d}-${suffix}`;
+};
 
 // Get all barang
 const getAllBarang = async (req, res) => {
   try {
-    const { page, limit, search, kategori, stok_menipis, tipe } = req.query;
+    const { page, limit, search, kategori, stok_menipis, tipe, ada_stok_gudang } = req.query;
     
     // If no pagination params are provided, return all (backward compatibility for dropdowns) but limit to 30 to prevent lag
-    if (!page && !limit && !search && !kategori && !stok_menipis && !tipe) {
+    if (!page && !limit && !search && !kategori && !stok_menipis && !tipe && !ada_stok_gudang) {
       const [barang] = await db.execute('SELECT * FROM Barang WHERE is_active = 1 ORDER BY id_barang DESC LIMIT 30');
       return res.status(200).json(barang);
     }
@@ -34,6 +54,11 @@ const getAllBarang = async (req, res) => {
     if (stok_menipis === 'true') {
       query += ' AND (stok_swalayan <= stok_minimal OR stok_grosir <= stok_minimal) AND stok_gudang > 0';
       countQuery += ' AND (stok_swalayan <= stok_minimal OR stok_grosir <= stok_minimal) AND stok_gudang > 0';
+    }
+
+    if (ada_stok_gudang === 'true') {
+      query += ' AND stok_gudang > 0';
+      countQuery += ' AND stok_gudang > 0';
     }
 
     if (tipe === 'swalayan') {
@@ -230,29 +255,217 @@ const deleteBarang = async (req, res) => {
   }
 };
 
+/**
+ * Atomically transfer stock from stok_gudang to stok_swalayan or stok_grosir
+ * and record an audit receipt in mutasi_stok.
+ */
 const mutasiBarang = async (req, res) => {
+  const { id_barang, jumlah, tujuan, catatan = null } = req.body || {};
+  const barangIdNum = Number(id_barang);
+  const jumlahNum = Number(jumlah);
+  const kolomTujuan = VALID_MUTASI_TUJUAN[tujuan];
+
+  if (!Number.isInteger(barangIdNum) || barangIdNum <= 0) {
+    return res.status(400).json({ message: 'ID barang tidak valid' });
+  }
+  if (!Number.isInteger(jumlahNum) || jumlahNum <= 0) {
+    return res.status(400).json({ message: 'Jumlah mutasi harus berupa bilangan bulat lebih dari 0' });
+  }
+  if (!kolomTujuan) {
+    return res.status(400).json({ message: 'Tujuan mutasi harus Swalayan atau Grosir' });
+  }
+
+  let connection;
   try {
-    const { id_barang, jumlah, tujuan } = req.body; // tujuan: 'Swalayan' or 'Grosir'
-    if (!id_barang || !jumlah || !tujuan) {
-      return res.status(400).json({ message: 'Data mutasi tidak lengkap' });
-    }
+    connection = await db.getConnection();
+    await connection.beginTransaction();
 
-    const [rows] = await db.execute('SELECT stok_gudang FROM Barang WHERE id_barang = ?', [id_barang]);
-    if (rows.length === 0) return res.status(404).json({ message: 'Barang tidak ditemukan' });
-
-    if (rows[0].stok_gudang < jumlah) {
-      return res.status(400).json({ message: 'Stok gudang tidak mencukupi untuk mutasi' });
-    }
-
-    const kolomTujuan = tujuan === 'Swalayan' ? 'stok_swalayan' : 'stok_grosir';
-    await db.execute(
-      `UPDATE Barang SET stok_gudang = stok_gudang - ?, ${kolomTujuan} = ${kolomTujuan} + ? WHERE id_barang = ?`,
-      [jumlah, jumlah, id_barang]
+    const [rows] = await connection.execute(
+      `SELECT id_barang, nama_barang, barcode, stok_gudang, stok_swalayan, stok_grosir, satuan_swalayan, satuan_grosir
+       FROM Barang
+       WHERE id_barang = ? AND is_active = 1
+       FOR UPDATE`,
+      [barangIdNum]
     );
 
-    res.status(200).json({ message: 'Mutasi berhasil' });
+    if (rows.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({ message: 'Barang tidak ditemukan' });
+    }
+
+    const barang = rows[0];
+    const stokGudangSebelum = Number(barang.stok_gudang || 0);
+    const stokTujuanSebelum = Number(barang[kolomTujuan] || 0);
+
+    if (stokGudangSebelum < jumlahNum) {
+      await connection.rollback();
+      return res.status(400).json({
+        message: `Stok gudang tidak mencukupi untuk mutasi (tersedia: ${stokGudangSebelum})`
+      });
+    }
+
+    const stokGudangSesudah = stokGudangSebelum - jumlahNum;
+    const stokTujuanSesudah = stokTujuanSebelum + jumlahNum;
+
+    await connection.execute(
+      `UPDATE Barang SET stok_gudang = ?, ${kolomTujuan} = ? WHERE id_barang = ?`,
+      [stokGudangSesudah, stokTujuanSesudah, barangIdNum]
+    );
+
+    const kodeMutasi = generateKodeMutasi();
+    const idPengguna = req.user?.id_pengguna || null;
+    const catatanClean = catatan && String(catatan).trim() !== '' ? String(catatan).trim() : null;
+
+    const insertSql = `
+      INSERT INTO mutasi_stok (
+        kode_mutasi, id_barang, snapshot_nama_barang, snapshot_barcode,
+        id_pengguna, tujuan, jumlah,
+        stok_gudang_sebelum, stok_gudang_sesudah,
+        stok_tujuan_sebelum, stok_tujuan_sesudah, catatan
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `;
+    const insertParams = [
+      kodeMutasi,
+      barangIdNum,
+      barang.nama_barang,
+      barang.barcode || null,
+      idPengguna,
+      tujuan,
+      jumlahNum,
+      stokGudangSebelum,
+      stokGudangSesudah,
+      stokTujuanSebelum,
+      stokTujuanSesudah,
+      catatanClean
+    ];
+
+    let insertRes;
+    try {
+      [insertRes] = await connection.execute(insertSql, insertParams);
+    } catch (insertErr) {
+      if (insertErr && insertErr.code === 'ER_NO_SUCH_TABLE') {
+        await migrateMutasiStok(connection);
+        [insertRes] = await connection.execute(insertSql, insertParams);
+      } else {
+        throw insertErr;
+      }
+    }
+
+    await connection.commit();
+
+    const buktiMutasi = {
+      id_mutasi: insertRes.insertId,
+      kode_mutasi: kodeMutasi,
+      id_barang: barangIdNum,
+      nama_barang: barang.nama_barang,
+      barcode: barang.barcode || null,
+      satuan_tujuan: tujuan === 'Swalayan' ? (barang.satuan_swalayan || 'Pcs') : (barang.satuan_grosir || 'Dus'),
+      id_pengguna: idPengguna,
+      nama_petugas: req.user?.nama_pengguna || req.user?.username || 'Petugas Gudang',
+      tujuan,
+      jumlah: jumlahNum,
+      stok_gudang_sebelum: stokGudangSebelum,
+      stok_gudang_sesudah: stokGudangSesudah,
+      stok_tujuan_sebelum: stokTujuanSebelum,
+      stok_tujuan_sesudah: stokTujuanSesudah,
+      catatan: catatanClean,
+      created_at: new Date().toISOString()
+    };
+
+    res.status(200).json({
+      message: 'Mutasi berhasil',
+      bukti_mutasi: buktiMutasi
+    });
   } catch (error) {
+    if (connection) await connection.rollback();
     console.error('Error mutasi barang:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan internal' });
+  } finally {
+    if (connection) connection.release();
+  }
+};
+
+/**
+ * List recent warehouse-to-store mutation audit logs with optional filters.
+ */
+const getRiwayatMutasi = async (req, res) => {
+  try {
+    const { tujuan, search, limit } = req.query;
+    const limitNum = Math.min(200, Math.max(1, parseInt(limit, 10) || 50));
+
+    const where = ['1=1'];
+    const params = [];
+
+    if (tujuan && VALID_MUTASI_TUJUAN[tujuan]) {
+      where.push('m.tujuan = ?');
+      params.push(tujuan);
+    }
+    if (search && String(search).trim() !== '') {
+      const term = `%${String(search).trim()}%`;
+      where.push('(m.snapshot_nama_barang LIKE ? OR m.snapshot_barcode LIKE ? OR m.kode_mutasi LIKE ?)');
+      params.push(term, term, term);
+    }
+
+    const [rows] = await db.execute(
+      `SELECT m.*,
+              COALESCE(p.nama_pengguna, p.username, 'Petugas Gudang') AS nama_petugas,
+              b.satuan_swalayan, b.satuan_grosir
+       FROM mutasi_stok m
+       LEFT JOIN pengguna p ON m.id_pengguna = p.id_pengguna
+       LEFT JOIN barang b ON m.id_barang = b.id_barang
+       WHERE ${where.join(' AND ')}
+       ORDER BY m.created_at DESC, m.id_mutasi DESC
+       LIMIT ?`,
+      [...params, limitNum.toString()]
+    );
+
+    const data = rows.map((r) => ({
+      ...r,
+      nama_barang: r.snapshot_nama_barang,
+      barcode: r.snapshot_barcode,
+      satuan_tujuan: r.tujuan === 'Swalayan' ? (r.satuan_swalayan || 'Pcs') : (r.satuan_grosir || 'Dus')
+    }));
+
+    res.status(200).json({ data });
+  } catch (error) {
+    if (error && error.code === 'ER_NO_SUCH_TABLE') {
+      return res.status(200).json({ data: [] });
+    }
+    console.error('Error fetching riwayat mutasi:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan internal' });
+  }
+};
+
+/**
+ * Retrieve a single stock mutation receipt (bukti mutasi) by ID.
+ */
+const getMutasiById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [rows] = await db.execute(
+      `SELECT m.*,
+              COALESCE(p.nama_pengguna, p.username, 'Petugas Gudang') AS nama_petugas,
+              b.satuan_swalayan, b.satuan_grosir
+       FROM mutasi_stok m
+       LEFT JOIN pengguna p ON m.id_pengguna = p.id_pengguna
+       LEFT JOIN barang b ON m.id_barang = b.id_barang
+       WHERE m.id_mutasi = ?`,
+      [id]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ message: 'Bukti mutasi tidak ditemukan' });
+    }
+
+    const r = rows[0];
+    res.status(200).json({
+      ...r,
+      nama_barang: r.snapshot_nama_barang,
+      barcode: r.snapshot_barcode,
+      satuan_tujuan: r.tujuan === 'Swalayan' ? (r.satuan_swalayan || 'Pcs') : (r.satuan_grosir || 'Dus')
+    });
+  } catch (error) {
+    console.error('Error fetching mutasi by ID:', error);
     res.status(500).json({ message: 'Terjadi kesalahan internal' });
   }
 };
@@ -305,6 +518,8 @@ module.exports = {
   updateBarang,
   deleteBarang,
   mutasiBarang,
+  getRiwayatMutasi,
+  getMutasiById,
   getBarangBelumDiset,
   getRiwayatPembelianBarang
 };
