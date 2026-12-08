@@ -303,18 +303,44 @@ const tahunanChartData = computed(() => {
 });
 
 // ------------------------------------
-// STATE LAPORAN SHU ANGGOTA
+// STATE LAPORAN SHU ANGGOTA & RIWAYAT BELANJA NRP (US-15)
 // ------------------------------------
-// Parameter SHU (Sesuai Foto Requirement)
-const totalSHU = ref(494582400); // Rp. 494.582.400 sesuai gambar
-const porsiSimpanan = ref(50); // Persentase
-const porsiBelanja = ref(25); // Persentase
-const porsiBagiRata = ref(25); // Persentase
+const totalSHU = ref(494582400);
+const porsiSimpanan = ref(50);
+const porsiBelanja = ref(25);
+const porsiBagiRata = ref(25);
+const tahunSHU = ref(String(new Date().getFullYear()));
+const includeVoucherSHU = ref(true);
+const searchSHU = ref('');
+const filterJenisSHU = ref('Semua');
+const errorSHU = ref('');
 
 const simulasiAnggota = ref([]);
 const isLoadingSHU = ref(false);
-const dataAnggotaAll = ref([]);
-const riwayatBelanjaAll = ref([]);
+
+const totalPorsiSHU = computed(() => (
+  Number(porsiSimpanan.value || 0) +
+  Number(porsiBelanja.value || 0) +
+  Number(porsiBagiRata.value || 0)
+));
+
+const isPorsiSHUValid = computed(() => Math.abs(totalPorsiSHU.value - 100) <= 0.01);
+
+const filteredSimulasiAnggota = computed(() => {
+  const q = searchSHU.value.trim().toLowerCase();
+  return simulasiAnggota.value.filter((item) => {
+    const matchJenis = filterJenisSHU.value === 'Semua' || item.jenis_anggota === filterJenisSHU.value;
+    const matchText = !q ||
+      String(item.nama || '').toLowerCase().includes(q) ||
+      String(item.nrp || '').toLowerCase().includes(q) ||
+      String(item.pangkat || '').toLowerCase().includes(q);
+    return matchJenis && matchText;
+  });
+});
+
+const totalSimpananSeluruhAnggota = computed(() => {
+  return simulasiAnggota.value.reduce((sum, item) => sum + parseFloat(item.simpanan || 0), 0);
+});
 
 const totalPembelianSeluruhAnggota = computed(() => {
   return simulasiAnggota.value.reduce((sum, item) => sum + parseFloat(item.belanja || 0), 0);
@@ -324,26 +350,111 @@ const totalJasaBelanjaSeluruhAnggota = computed(() => {
   return simulasiAnggota.value.reduce((sum, item) => sum + parseFloat(item.shu_belanja || 0), 0);
 });
 
+const totalSHUDibagikan = computed(() => {
+  return simulasiAnggota.value.reduce((sum, item) => sum + parseFloat(item.total_diterima || 0), 0);
+});
+
 const fetchDataSHU = () => {
-  // Langsung panggil hitung dari backend
   hitungSimulasiSHU();
 };
 
 const hitungSimulasiSHU = async () => {
+  errorSHU.value = '';
+  if (!isPorsiSHUValid.value) {
+    errorSHU.value = `Total porsi SHU harus tepat 100% (saat ini ${totalPorsiSHU.value}%).`;
+    return;
+  }
   isLoadingSHU.value = true;
   try {
-    const res = await api.post('/laporan/shu', {
-      total_shu: totalSHU.value,
-      porsi_simpanan: porsiSimpanan.value,
-      porsi_belanja: porsiBelanja.value,
-      porsi_bagi_rata: porsiBagiRata.value
-    });
-    simulasiAnggota.value = res.data;
+    const payload = {
+      total_shu: Number(totalSHU.value) || 0,
+      porsi_simpanan: Number(porsiSimpanan.value) || 0,
+      porsi_belanja: Number(porsiBelanja.value) || 0,
+      porsi_bagi_rata: Number(porsiBagiRata.value) || 0,
+      include_voucher: includeVoucherSHU.value
+    };
+    if (tahunSHU.value) {
+      payload.tahun = Number(tahunSHU.value);
+    }
+    const res = await api.post('/laporan/shu', payload);
+    simulasiAnggota.value = Array.isArray(res.data) ? res.data : [];
   } catch (error) {
     console.error('Error calculating SHU:', error);
-    alert('Gagal menghitung SHU dari server.');
+    errorSHU.value = error.response?.data?.message || 'Gagal menghitung SHU dari server.';
   } finally {
     isLoadingSHU.value = false;
+  }
+};
+
+// State Tab Riwayat Belanja Anggota (NRP)
+const searchNRP = ref('');
+const filterJenisBelanja = ref('Semua');
+const filterTahunBelanja = ref(String(new Date().getFullYear()));
+const isLoadingRiwayatBelanja = ref(false);
+const errorRiwayatBelanja = ref('');
+const ringkasanBelanjaAnggota = ref({
+  total_anggota_aktif: 0,
+  total_simpanan_anggota: 0,
+  total_belanja_anggota: 0,
+  total_belanja_swalayan: 0,
+  total_belanja_grosir: 0,
+  total_voucher_terpakai: 0,
+  total_transaksi: 0
+});
+const daftarRiwayatBelanja = ref([]);
+
+const filteredRiwayatBelanja = computed(() => {
+  const q = searchNRP.value.trim().toLowerCase();
+  if (!q) return daftarRiwayatBelanja.value;
+  return daftarRiwayatBelanja.value.filter((item) => (
+    String(item.nrp || '').toLowerCase().includes(q) ||
+    String(item.nama || '').toLowerCase().includes(q) ||
+    String(item.pangkat || '').toLowerCase().includes(q)
+  ));
+});
+
+const fetchRiwayatBelanjaAnggota = async () => {
+  isLoadingRiwayatBelanja.value = true;
+  errorRiwayatBelanja.value = '';
+  try {
+    const params = new URLSearchParams();
+    if (filterTahunBelanja.value) params.set('tahun', filterTahunBelanja.value);
+    if (filterJenisBelanja.value && filterJenisBelanja.value !== 'Semua') {
+      params.set('jenis_anggota', filterJenisBelanja.value);
+    }
+    const res = await api.get(`/laporan/riwayat-belanja-anggota?${params.toString()}`);
+    ringkasanBelanjaAnggota.value = res.data?.ringkasan || ringkasanBelanjaAnggota.value;
+    daftarRiwayatBelanja.value = res.data?.data || [];
+  } catch (error) {
+    console.error('Error fetching riwayat belanja anggota:', error);
+    errorRiwayatBelanja.value = error.response?.data?.message || 'Gagal memuat riwayat belanja anggota.';
+  } finally {
+    isLoadingRiwayatBelanja.value = false;
+  }
+};
+
+// Modal Detail Transaksi per NRP
+const isDetailBelanjaModalOpen = ref(false);
+const isLoadingDetailBelanja = ref(false);
+const detailBelanjaMember = ref(null);
+const detailBelanjaTransaksi = ref([]);
+
+const bukaDetailBelanjaNRP = async (nrp, tahunOverride = null) => {
+  isDetailBelanjaModalOpen.value = true;
+  isLoadingDetailBelanja.value = true;
+  detailBelanjaMember.value = null;
+  detailBelanjaTransaksi.value = [];
+  try {
+    const params = new URLSearchParams({ nrp: String(nrp) });
+    const thn = tahunOverride !== null ? tahunOverride : filterTahunBelanja.value;
+    if (thn) params.set('tahun', thn);
+    const res = await api.get(`/laporan/riwayat-belanja-anggota?${params.toString()}`);
+    detailBelanjaMember.value = res.data?.data?.[0] || null;
+    detailBelanjaTransaksi.value = res.data?.detail_transaksi || [];
+  } catch (error) {
+    console.error('Error fetching detail belanja NRP:', error);
+  } finally {
+    isLoadingDetailBelanja.value = false;
   }
 };
 
@@ -426,6 +537,43 @@ const exportToExcel = (jenis) => {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Laporan_Harian');
     XLSX.writeFile(wb, `Laporan_Harian_Swalayan_${startDateBulanan.value}_sd_${endDateBulanan.value}.xlsx`);
+  } else if (jenis === 'SHU') {
+    const rows = filteredSimulasiAnggota.value.map((a, idx) => ({
+      No: idx + 1,
+      NRP: a.nrp,
+      Nama: a.nama,
+      Pangkat: a.pangkat,
+      Jenis: a.jenis_anggota,
+      Simpanan: a.simpanan,
+      Belanja_Total: a.belanja,
+      Jasa_Simpanan: Math.round(a.shu_simpanan || 0),
+      Jasa_Belanja: Math.round(a.shu_belanja || 0),
+      Jasa_Bagi_Rata: Math.round(a.shu_bagirata || 0),
+      Total_SHU: Math.round(a.total_diterima || 0),
+      Persentase_SHU: a.persentase_shu
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Kalkulasi_SHU');
+    XLSX.writeFile(wb, `Kalkulasi_SHU_Anggota_${tahunSHU.value || 'Semua'}.xlsx`);
+  } else if (jenis === 'RiwayatBelanja') {
+    const rows = filteredRiwayatBelanja.value.map((a, idx) => ({
+      No: idx + 1,
+      NRP: a.nrp,
+      Nama: a.nama,
+      Pangkat: a.pangkat,
+      Jenis: a.jenis_anggota,
+      Simpanan: a.simpanan,
+      Belanja_Swalayan: a.belanja_swalayan,
+      Belanja_Grosir: a.belanja_grosir,
+      Total_Belanja: a.total_belanja,
+      Voucher_Terpakai: a.total_voucher_terpakai,
+      Jumlah_Transaksi: a.jumlah_transaksi
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Riwayat_Belanja_NRP');
+    XLSX.writeFile(wb, `Riwayat_Belanja_Anggota_${filterTahunBelanja.value || 'Semua'}.xlsx`);
   } else {
     alert(`Fungsi "Export to Excel" untuk Laporan ${jenis} sedang dalam tahap pengembangan.`);
   }
@@ -438,6 +586,7 @@ onMounted(() => {
   fetchLaporanBulanan();
   fetchLaporanTahunan();
   fetchDataSHU();
+  fetchRiwayatBelanjaAnggota();
 });
 
 </script>
@@ -479,6 +628,13 @@ onMounted(() => {
           class="px-4 py-2 rounded-md text-sm transition-all ml-1"
         >
           Kalkulasi SHU
+        </button>
+        <button 
+          @click="activeTab = 'Riwayat Belanja Anggota'; fetchRiwayatBelanjaAnggota()" 
+          :class="activeTab === 'Riwayat Belanja Anggota' ? 'bg-blue-600 text-white shadow-sm font-bold' : 'text-slate-500 hover:text-slate-700'"
+          class="px-4 py-2 rounded-md text-sm transition-all ml-1"
+        >
+          Riwayat Belanja NRP
         </button>
       </div>
     </header>
@@ -778,36 +934,117 @@ onMounted(() => {
       <!-- ==============================================
            TAB: KALKULASI SHU ANGGOTA
            ============================================== -->
-      <div v-if="activeTab === 'Laporan SHU Anggota'" class="max-w-4xl mx-auto h-full overflow-auto w-full">
-        
+      <div v-if="activeTab === 'Laporan SHU Anggota'" class="max-w-6xl mx-auto flex flex-col gap-6 w-full">
+        <!-- Form Input Alokasi SHU -->
+        <div class="bg-white border border-slate-200 rounded-xl shadow-sm p-6 flex flex-col gap-4">
+          <div class="flex flex-wrap justify-between items-center gap-3 border-b border-slate-100 pb-3">
+            <div>
+              <h2 class="font-bold text-lg text-slate-800">Kalkulator Pembagian SHU Proporsional</h2>
+              <p class="text-xs text-slate-500">Masukkan total alokasi SHU periode berjalan beserta bobot porsi simpanan, belanja, dan bagi rata.</p>
+            </div>
+            <span
+              class="px-3 py-1 rounded-full text-xs font-bold"
+              :class="isPorsiSHUValid ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'"
+            >
+              Total Porsi: {{ totalPorsiSHU }}% {{ isPorsiSHUValid ? '(Valid)' : '(Harus 100%)' }}
+            </span>
+          </div>
 
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div class="lg:col-span-2">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Total Alokasi SHU Periode (Rp)</label>
+              <input type="number" v-model.number="totalSHU" min="0" class="w-full border border-slate-300 px-3 py-2 rounded-md text-sm font-bold focus:outline-none focus:border-blue-600">
+              <p class="text-[11px] text-blue-600 font-semibold mt-1">{{ formatRupiah(totalSHU) }}</p>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Jasa Simpanan (%)</label>
+              <input type="number" v-model.number="porsiSimpanan" min="0" max="100" class="w-full border border-slate-300 px-3 py-2 rounded-md text-sm focus:outline-none focus:border-blue-600">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Jasa Belanja (%)</label>
+              <input type="number" v-model.number="porsiBelanja" min="0" max="100" class="w-full border border-slate-300 px-3 py-2 rounded-md text-sm focus:outline-none focus:border-blue-600">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Jasa Bagi Rata (%)</label>
+              <input type="number" v-model.number="porsiBagiRata" min="0" max="100" class="w-full border border-slate-300 px-3 py-2 rounded-md text-sm focus:outline-none focus:border-blue-600">
+            </div>
+          </div>
 
-        <div v-if="simulasiAnggota.length > 0" class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden flex flex-col">
+          <div class="flex flex-wrap justify-between items-center gap-4 pt-2 border-t border-slate-100">
+            <div class="flex flex-wrap items-center gap-4">
+              <div class="flex items-center gap-2">
+                <label class="text-xs font-semibold text-slate-600">Periode Tahun:</label>
+                <select v-model="tahunSHU" class="border border-slate-300 px-3 py-1.5 rounded-md text-sm bg-white">
+                  <option value="">Semua Periode</option>
+                  <option value="2024">2024</option>
+                  <option value="2025">2025</option>
+                  <option value="2026">2026</option>
+                  <option value="2027">2027</option>
+                </select>
+              </div>
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
+                <input type="checkbox" v-model="includeVoucherSHU" class="rounded text-blue-600">
+                Sertakan transaksi voucher dalam omzet belanja
+              </label>
+            </div>
+            <button
+              @click="hitungSimulasiSHU"
+              :disabled="isLoadingSHU || !isPorsiSHUValid"
+              class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-5 py-2 rounded-lg text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {{ isLoadingSHU ? 'Menghitung...' : 'Hitung Pembagian SHU' }}
+            </button>
+          </div>
+
+          <div v-if="errorSHU" class="bg-red-50 border border-red-200 text-red-700 px-4 py-2 rounded text-xs font-semibold">
+            {{ errorSHU }}
+          </div>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden flex flex-col">
           <div class="p-6 border-b border-slate-100 bg-slate-50 flex flex-col gap-4">
-            <div class="flex justify-between items-center">
+            <div class="flex flex-wrap justify-between items-center gap-3">
               <div>
                 <h3 class="font-bold text-lg text-slate-800">Daftar Penerima SHU Anggota</h3>
-                <p class="text-xs text-slate-500">Menampilkan rincian Jumlah Pembelian, Jasa Belanja, dan Kalkulasi SHU per anggota.</p>
+                <p class="text-xs text-slate-500">Menampilkan rincian Simpanan, Belanja, Jasa Proporsional, dan Total SHU per anggota.</p>
               </div>
-              <button @click="exportToExcel('SHU')" class="bg-green-600 hover:bg-green-700 text-white font-bold py-1.5 px-4 rounded text-xs transition-colors flex items-center gap-2 shadow-sm">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                Export to Excel
-              </button>
+              <div class="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  v-model="searchSHU"
+                  placeholder="Cari NRP / Nama..."
+                  class="border border-slate-300 px-3 py-1.5 rounded text-xs bg-white focus:outline-none focus:border-blue-600"
+                >
+                <select v-model="filterJenisSHU" class="border border-slate-300 px-3 py-1.5 rounded text-xs bg-white">
+                  <option value="Semua">Semua Jenis</option>
+                  <option value="Militer">Militer</option>
+                  <option value="PNS">PNS</option>
+                  <option value="PPPK">PPPK</option>
+                </select>
+                <button @click="exportToExcel('SHU')" :disabled="filteredSimulasiAnggota.length === 0" class="bg-green-600 hover:bg-green-700 text-white font-bold py-1.5 px-4 rounded text-xs transition-colors flex items-center gap-2 shadow-sm disabled:opacity-50">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                  Export SHU Excel
+                </button>
+              </div>
             </div>
             
             <!-- Ringkasan Informasi -->
-            <div class="grid grid-cols-2 md:grid-cols-3 gap-4 mt-2">
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-2">
+              <div class="bg-slate-100 border border-slate-200 p-4 rounded-lg shadow-sm">
+                <p class="text-xs text-slate-600 font-bold uppercase tracking-wider mb-1">Total Simpanan Anggota</p>
+                <p class="text-lg font-black text-slate-800">{{ formatRupiah(totalSimpananSeluruhAnggota) }}</p>
+              </div>
               <div class="bg-blue-50 border border-blue-100 p-4 rounded-lg shadow-sm">
-                <p class="text-xs text-blue-600 font-bold uppercase tracking-wider mb-1">Total Pembelian Seluruh Anggota</p>
-                <p class="text-xl font-black text-blue-800">{{ formatRupiah(totalPembelianSeluruhAnggota) }}</p>
+                <p class="text-xs text-blue-600 font-bold uppercase tracking-wider mb-1">Total Belanja Anggota</p>
+                <p class="text-lg font-black text-blue-800">{{ formatRupiah(totalPembelianSeluruhAnggota) }}</p>
               </div>
               <div class="bg-indigo-50 border border-indigo-100 p-4 rounded-lg shadow-sm">
-                <p class="text-xs text-indigo-600 font-bold uppercase tracking-wider mb-1">Total Jasa Belanja (Alokasi)</p>
-                <p class="text-xl font-black text-indigo-800">{{ formatRupiah(totalJasaBelanjaSeluruhAnggota) }}</p>
+                <p class="text-xs text-indigo-600 font-bold uppercase tracking-wider mb-1">Alokasi Jasa Belanja</p>
+                <p class="text-lg font-black text-indigo-800">{{ formatRupiah(totalJasaBelanjaSeluruhAnggota) }}</p>
               </div>
               <div class="bg-green-50 border border-green-100 p-4 rounded-lg shadow-sm">
-                <p class="text-xs text-green-600 font-bold uppercase tracking-wider mb-1">Jumlah Anggota</p>
-                <p class="text-xl font-black text-green-800">{{ simulasiAnggota.length }} <span class="text-sm font-medium">Orang</span></p>
+                <p class="text-xs text-green-600 font-bold uppercase tracking-wider mb-1">SHU Dibagikan ({{ simulasiAnggota.length }} Org)</p>
+                <p class="text-lg font-black text-green-800">{{ formatRupiah(totalSHUDibagikan) }}</p>
               </div>
             </div>
           </div>
@@ -818,31 +1055,49 @@ onMounted(() => {
                 <tr>
                   <th class="px-4 py-3 w-12 text-center">No</th>
                   <th class="px-4 py-3">Nama Anggota</th>
-                  <th class="px-4 py-3">Pangkat</th>
+                  <th class="px-4 py-3">Pangkat &amp; Jenis</th>
                   <th class="px-4 py-3 text-right">Data Simpanan</th>
                   <th class="px-4 py-3 text-right border-r border-slate-200">Data Belanja</th>
                   <th class="px-4 py-3 text-right bg-blue-50/50">Jasa Simpanan</th>
                   <th class="px-4 py-3 text-right bg-blue-50/50">Jasa Belanjaan</th>
                   <th class="px-4 py-3 text-right bg-blue-50/50 border-r border-slate-200">Jasa Bagi Rata</th>
-                  <th class="px-4 py-3 text-right bg-green-50 text-green-700">Total SHU (Jumlah Jasa)</th>
+                  <th class="px-4 py-3 text-right bg-green-50 text-green-700">Total SHU</th>
+                  <th class="px-4 py-3 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(anggota, index) in simulasiAnggota" :key="anggota.nrp" class="border-b border-slate-100 hover:bg-slate-50">
+                <tr v-if="isLoadingSHU">
+                  <td colspan="10" class="px-4 py-10 text-center text-slate-400">Menghitung alokasi SHU...</td>
+                </tr>
+                <tr v-else-if="filteredSimulasiAnggota.length === 0">
+                  <td colspan="10" class="px-4 py-10 text-center text-slate-400">Tidak ada data anggota yang cocok.</td>
+                </tr>
+                <tr v-else v-for="(anggota, index) in filteredSimulasiAnggota" :key="anggota.nrp" class="border-b border-slate-100 hover:bg-slate-50">
                   <td class="px-4 py-3 text-center text-slate-400 font-bold">{{ index + 1 }}</td>
                   <td class="px-4 py-3 font-medium text-slate-800">
                     <div>{{ anggota.nama }}</div>
                     <div class="text-[10px] text-slate-400">NRP: {{ anggota.nrp }}</div>
                   </td>
-                  <td class="px-4 py-3 font-medium text-slate-600 text-xs">{{ anggota.pangkat }}</td>
+                  <td class="px-4 py-3 text-xs">
+                    <div class="font-medium text-slate-700">{{ anggota.pangkat }}</div>
+                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">{{ anggota.jenis_anggota }}</span>
+                  </td>
                   <td class="px-4 py-3 text-right text-slate-500 text-xs">{{ formatRupiah(anggota.simpanan) }}</td>
-                  <td class="px-4 py-3 text-right text-slate-500 text-xs border-r border-slate-100">{{ formatRupiah(anggota.belanja) }}</td>
+                  <td class="px-4 py-3 text-right text-slate-600 text-xs border-r border-slate-100 font-semibold">{{ formatRupiah(anggota.belanja) }}</td>
                   
                   <td class="px-4 py-3 text-right font-semibold text-blue-600">{{ formatRupiah(anggota.shu_simpanan) }}</td>
                   <td class="px-4 py-3 text-right font-semibold text-blue-600">{{ formatRupiah(anggota.shu_belanja) }}</td>
                   <td class="px-4 py-3 text-right font-semibold text-blue-600 border-r border-slate-100">{{ formatRupiah(anggota.shu_bagirata) }}</td>
                   
-                  <td class="px-4 py-3 text-right font-bold text-green-700 bg-green-50/30 text-[15px]">{{ formatRupiah(anggota.total_diterima) }}</td>
+                  <td class="px-4 py-3 text-right font-bold text-green-700 bg-green-50/30 text-[15px]">
+                    <div>{{ formatRupiah(anggota.total_diterima) }}</div>
+                    <div class="text-[10px] text-slate-400 font-normal">{{ anggota.persentase_shu }}%</div>
+                  </td>
+                  <td class="px-4 py-3 text-center">
+                    <button @click="bukaDetailBelanjaNRP(anggota.nrp, tahunSHU)" class="text-xs font-bold text-blue-600 hover:underline">
+                      Riwayat
+                    </button>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -851,6 +1106,174 @@ onMounted(() => {
 
       </div>
 
+      <!-- ==============================================
+           TAB: RIWAYAT BELANJA ANGGOTA (NRP)
+           ============================================== -->
+      <div v-if="activeTab === 'Riwayat Belanja Anggota'" class="max-w-6xl mx-auto flex flex-col gap-6 w-full">
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-wrap justify-between items-end gap-4">
+          <div class="flex flex-wrap gap-3 items-end flex-1">
+            <div class="min-w-[220px] flex-1">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Cari NRP / Nama Anggota</label>
+              <input type="text" v-model="searchNRP" placeholder="Ketik NRP, NIP, atau Nama anggota..." class="w-full border border-slate-300 px-3 py-2 rounded-md text-sm focus:outline-none focus:border-blue-600">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Jenis Anggota</label>
+              <select v-model="filterJenisBelanja" @change="fetchRiwayatBelanjaAnggota" class="border border-slate-300 px-3 py-2 rounded-md text-sm bg-white">
+                <option value="Semua">Semua</option>
+                <option value="Militer">Militer</option>
+                <option value="PNS">PNS</option>
+                <option value="PPPK">PPPK</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Periode Tahun</label>
+              <select v-model="filterTahunBelanja" @change="fetchRiwayatBelanjaAnggota" class="border border-slate-300 px-3 py-2 rounded-md text-sm bg-white">
+                <option value="">Semua Periode</option>
+                <option value="2024">2024</option>
+                <option value="2025">2025</option>
+                <option value="2026">2026</option>
+                <option value="2027">2027</option>
+              </select>
+            </div>
+            <button @click="fetchRiwayatBelanjaAnggota" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded-md text-sm h-[38px]">
+              Muat Ulang
+            </button>
+          </div>
+          <button @click="exportToExcel('RiwayatBelanja')" :disabled="filteredRiwayatBelanja.length === 0" class="bg-green-600 hover:bg-green-700 text-white font-bold px-4 py-2 rounded-md text-sm h-[38px] disabled:opacity-50">
+            Export Excel
+          </button>
+        </div>
+
+        <div v-if="errorRiwayatBelanja" class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
+          {{ errorRiwayatBelanja }}
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <p class="text-[11px] font-bold uppercase text-slate-400">Anggota Aktif</p>
+            <p class="text-xl font-black text-slate-800 mt-1">{{ ringkasanBelanjaAnggota.total_anggota_aktif }} Org</p>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <p class="text-[11px] font-bold uppercase text-slate-400">Total Simpanan</p>
+            <p class="text-xl font-black text-slate-800 mt-1">{{ formatRupiah(ringkasanBelanjaAnggota.total_simpanan_anggota) }}</p>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <p class="text-[11px] font-bold uppercase text-slate-400">Total Akumulasi Belanja</p>
+            <p class="text-xl font-black text-blue-700 mt-1">{{ formatRupiah(ringkasanBelanjaAnggota.total_belanja_anggota) }}</p>
+            <p class="text-[11px] text-slate-500 mt-0.5">
+              Swalayan: {{ formatRupiah(ringkasanBelanjaAnggota.total_belanja_swalayan) }} · Grosir: {{ formatRupiah(ringkasanBelanjaAnggota.total_belanja_grosir) }}
+            </p>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <p class="text-[11px] font-bold uppercase text-slate-400">Voucher Terpakai</p>
+            <p class="text-xl font-black text-indigo-700 mt-1">{{ formatRupiah(ringkasanBelanjaAnggota.total_voucher_terpakai) }}</p>
+            <p class="text-[11px] text-slate-500 mt-0.5">{{ ringkasanBelanjaAnggota.total_transaksi }} transaksi anggota</p>
+          </div>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div class="overflow-auto max-h-[520px]">
+            <table class="w-full text-left text-xs text-slate-600">
+              <thead class="bg-slate-100 text-slate-700 uppercase font-bold text-[10px] tracking-wider border-b border-slate-200 sticky top-0 z-10">
+                <tr>
+                  <th class="px-4 py-3">NRP / Nama Anggota</th>
+                  <th class="px-4 py-3">Jenis</th>
+                  <th class="px-4 py-3 text-right">Simpanan</th>
+                  <th class="px-4 py-3 text-right">Swalayan</th>
+                  <th class="px-4 py-3 text-right">Grosir</th>
+                  <th class="px-4 py-3 text-right">Total Belanja</th>
+                  <th class="px-4 py-3 text-right">Voucher</th>
+                  <th class="px-4 py-3 text-center">Jml Trx</th>
+                  <th class="px-4 py-3 text-center">Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-if="isLoadingRiwayatBelanja">
+                  <td colspan="9" class="px-4 py-10 text-center text-slate-400">Memuat riwayat belanja anggota...</td>
+                </tr>
+                <tr v-else-if="filteredRiwayatBelanja.length === 0">
+                  <td colspan="9" class="px-4 py-10 text-center text-slate-400">Tidak ada data riwayat belanja anggota.</td>
+                </tr>
+                <tr v-else v-for="row in filteredRiwayatBelanja" :key="row.nrp" class="border-b border-slate-100 hover:bg-slate-50">
+                  <td class="px-4 py-3">
+                    <div class="font-bold text-slate-800">{{ row.nama }}</div>
+                    <div class="text-[11px] text-slate-400">NRP: {{ row.nrp }} · {{ row.pangkat }}</div>
+                  </td>
+                  <td class="px-4 py-3">
+                    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">{{ row.jenis_anggota }}</span>
+                  </td>
+                  <td class="px-4 py-3 text-right">{{ formatRupiah(row.simpanan) }}</td>
+                  <td class="px-4 py-3 text-right">{{ formatRupiah(row.belanja_swalayan) }}</td>
+                  <td class="px-4 py-3 text-right">{{ formatRupiah(row.belanja_grosir) }}</td>
+                  <td class="px-4 py-3 text-right font-bold text-blue-700">{{ formatRupiah(row.total_belanja) }}</td>
+                  <td class="px-4 py-3 text-right text-indigo-600">{{ formatRupiah(row.total_voucher_terpakai) }}</td>
+                  <td class="px-4 py-3 text-center font-bold">{{ row.jumlah_transaksi }}</td>
+                  <td class="px-4 py-3 text-center">
+                    <button @click="bukaDetailBelanjaNRP(row.nrp)" class="bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold px-2.5 py-1 rounded text-[11px]">
+                      Lihat Nota
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- MODAL DETAIL RIWAYAT BELANJA ANGGOTA -->
+    <div v-if="isDetailBelanjaModalOpen" class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+      <div class="bg-white w-full max-w-2xl rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[85vh]">
+        <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
+          <div>
+            <h3 class="font-bold text-lg text-slate-800">Detail Riwayat Belanja Anggota</h3>
+            <p v-if="detailBelanjaMember" class="text-xs text-slate-500">{{ detailBelanjaMember.nama }} (NRP: {{ detailBelanjaMember.nrp }})</p>
+          </div>
+          <button @click="isDetailBelanjaModalOpen = false" class="text-slate-400 hover:text-slate-600">✕</button>
+        </div>
+
+        <div class="p-6 overflow-y-auto flex-1 flex flex-col gap-4">
+          <div v-if="isLoadingDetailBelanja" class="py-12 text-center text-slate-400 text-sm">Memuat transaksi anggota...</div>
+          <template v-else>
+            <div v-if="detailBelanjaMember" class="grid grid-cols-3 gap-3 bg-slate-50 p-4 rounded-lg border border-slate-200 text-xs">
+              <div><span class="text-slate-500 block">Saldo Simpanan</span><b class="text-sm text-slate-800">{{ formatRupiah(detailBelanjaMember.simpanan) }}</b></div>
+              <div><span class="text-slate-500 block">Total Belanja</span><b class="text-sm text-blue-700">{{ formatRupiah(detailBelanjaMember.total_belanja) }}</b></div>
+              <div><span class="text-slate-500 block">Voucher Terpakai</span><b class="text-sm text-indigo-700">{{ formatRupiah(detailBelanjaMember.total_voucher_terpakai) }}</b></div>
+            </div>
+
+            <div class="border border-slate-200 rounded-lg overflow-hidden">
+              <table class="w-full text-left text-xs text-slate-600">
+                <thead class="bg-slate-100 uppercase font-bold text-[10px]">
+                  <tr>
+                    <th class="px-4 py-2">Nota</th>
+                    <th class="px-4 py-2">Waktu</th>
+                    <th class="px-4 py-2">Unit / Metode</th>
+                    <th class="px-4 py-2 text-right">Voucher</th>
+                    <th class="px-4 py-2 text-right">Total Bayar</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-if="detailBelanjaTransaksi.length === 0">
+                    <td colspan="5" class="px-4 py-8 text-center text-slate-400">Belum ada transaksi tercatat pada periode ini.</td>
+                  </tr>
+                  <tr v-else v-for="t in detailBelanjaTransaksi" :key="t.id_transaksi" class="border-t border-slate-100">
+                    <td class="px-4 py-2 font-bold text-slate-800">#TRX-{{ t.id_transaksi }}</td>
+                    <td class="px-4 py-2">{{ formatDate(t.waktu_transaksi) }}</td>
+                    <td class="px-4 py-2">{{ t.jenis_transaksi }} · {{ t.metode_pembayaran }}</td>
+                    <td class="px-4 py-2 text-right text-indigo-600">{{ formatRupiah(t.dibayar_voucher) }}</td>
+                    <td class="px-4 py-2 text-right font-bold text-slate-800">{{ formatRupiah(t.total_bayar) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
+        </div>
+
+        <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end">
+          <button @click="isDetailBelanjaModalOpen = false" class="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-200 rounded-md">Tutup</button>
+        </div>
+      </div>
     </div>
 
     <!-- MODAL VOID TRANSAKSI -->
