@@ -216,24 +216,26 @@ const tutupModalMutasi = () => {
 };
 
 const simpanMutasi = async () => {
-  if (formMutasi.value.jumlah <= 0) {
-    tampilkanNotif('Gagal', 'Jumlah mutasi harus lebih dari 0');
+  const jumlahNum = Number(formMutasi.value.jumlah);
+  if (!Number.isInteger(jumlahNum) || jumlahNum <= 0) {
+    tampilkanNotif('Gagal', 'Jumlah mutasi harus berupa bilangan bulat lebih dari 0');
     return;
   }
-  if (formMutasi.value.jumlah > formMutasi.value.stok_gudang) {
+  if (jumlahNum > formMutasi.value.stok_gudang) {
     tampilkanNotif('Gagal', 'Stok gudang tidak mencukupi');
     return;
   }
   
   try {
-    await api.post('/barang/mutasi', {
+    const res = await api.post('/barang/mutasi', {
       id_barang: formMutasi.value.id_barang,
-      jumlah: formMutasi.value.jumlah,
+      jumlah: jumlahNum,
       tujuan: formMutasi.value.tujuan
     });
     await fetchBarang();
     tutupModalMutasi();
-    tampilkanNotif('Berhasil', 'Mutasi stok berhasil dilakukan');
+    const kode = res.data?.bukti_mutasi?.kode_mutasi;
+    tampilkanNotif('Berhasil', kode ? `Mutasi stok berhasil (${kode})` : 'Mutasi stok berhasil dilakukan');
   } catch (error) {
     console.error('Error mutasi:', error);
     tampilkanNotif('Gagal Mutasi', error.response?.data?.message || 'Terjadi kesalahan saat memutasi stok.');

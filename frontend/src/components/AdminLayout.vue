@@ -71,6 +71,13 @@ const prosesLogout = async () => {
             {{ user?.nama_role === 'Admin Order' ? 'List Order Barang' : 'Gudang & Pembelian' }}
           </router-link>
 
+          <router-link v-if="['Admin Sistem', 'Admin Gudang', 'Admin Penjualan'].includes(user?.nama_role)" to="/mutasi-stok"
+            class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
+            :class="route.path === '/mutasi-stok' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
+            Mutasi Stok Gudang
+          </router-link>
+
           <router-link v-if="user?.nama_role === 'Admin Sistem'" to="/laporan-akuntansi" 
             class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
             :class="route.path === '/laporan-akuntansi' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
