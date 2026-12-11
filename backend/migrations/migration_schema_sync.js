@@ -34,12 +34,31 @@ async function migrateSchemaSync(externalConn = null) {
       await connection.query('ALTER TABLE pembelian ADD COLUMN keterangan_mutasi TEXT NULL AFTER catatan_gudang');
     }
 
+    if (!(await columnExists(connection, 'anggota', 'jenis_anggota'))) {
+      await connection.query("ALTER TABLE anggota ADD COLUMN jenis_anggota VARCHAR(50) DEFAULT 'Militer' AFTER pangkat");
+    }
+    if (!(await columnExists(connection, 'anggota', 'saldo_voucher'))) {
+      await connection.query("ALTER TABLE anggota ADD COLUMN saldo_voucher DECIMAL(15,2) DEFAULT '0.00'");
+    }
+    if (!(await columnExists(connection, 'anggota', 'simpanan'))) {
+      await connection.query("ALTER TABLE anggota ADD COLUMN simpanan DECIMAL(15,2) DEFAULT '0.00'");
+    }
+    if (!(await columnExists(connection, 'transaksi', 'dibayar_voucher'))) {
+      await connection.query("ALTER TABLE transaksi ADD COLUMN dibayar_voucher DECIMAL(15,2) DEFAULT '0.00' AFTER total_keuntungan");
+    }
+
     await connection.query(
       "ALTER TABLE pembelian MODIFY COLUMN status ENUM('Belum di Order','Menunggu','Dipesan','Diterima','Dimutasi','Ditunda','Batal') DEFAULT 'Belum di Order'"
     );
-    await connection.query(
-      "ALTER TABLE transaksi MODIFY COLUMN metode_pembayaran ENUM('Cash','Kredit','QRIS','Transfer Bank') DEFAULT 'Cash'"
-    );
+    if (!(await columnExists(connection, 'transaksi', 'metode_pembayaran'))) {
+      await connection.query(
+        "ALTER TABLE transaksi ADD COLUMN metode_pembayaran ENUM('Cash','Kredit','QRIS','Transfer Bank') DEFAULT 'Cash' AFTER dibayar_voucher"
+      );
+    } else {
+      await connection.query(
+        "ALTER TABLE transaksi MODIFY COLUMN metode_pembayaran ENUM('Cash','Kredit','QRIS','Transfer Bank') DEFAULT 'Cash'"
+      );
+    }
 
     await connection.query(`
       CREATE TABLE IF NOT EXISTS jurnal_akuntansi (
@@ -52,7 +71,7 @@ async function migrateSchemaSync(externalConn = null) {
         id_transaksi_referensi int DEFAULT NULL,
         jenis_referensi enum('Penjualan','Pembelian','Pelunasan Hutang','Manual') DEFAULT 'Manual',
         PRIMARY KEY (id_jurnal)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
     await connection.query(
@@ -74,7 +93,7 @@ async function migrateSchemaSync(externalConn = null) {
         KEY idx_hutang_supplier (id_supplier),
         CONSTRAINT fk_hutang_pembelian FOREIGN KEY (id_pembelian) REFERENCES pembelian (id_pembelian) ON DELETE CASCADE,
         CONSTRAINT fk_hutang_supplier FOREIGN KEY (id_supplier) REFERENCES supplier (id_supplier) ON DELETE RESTRICT
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
     await connection.query(`
@@ -88,7 +107,7 @@ async function migrateSchemaSync(externalConn = null) {
         PRIMARY KEY (id_cicilan),
         KEY idx_cicilan_hutang (id_hutang),
         CONSTRAINT fk_cicilan_hutang FOREIGN KEY (id_hutang) REFERENCES hutang_supplier (id_hutang) ON DELETE CASCADE
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
   } finally {
     if (shouldRelease && connection && typeof connection.release === 'function') {

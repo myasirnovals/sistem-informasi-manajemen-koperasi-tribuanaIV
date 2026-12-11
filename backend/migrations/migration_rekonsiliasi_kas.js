@@ -35,7 +35,7 @@ async function migrateRekonsiliasiKas(externalConn = null) {
         KEY fk_rekon_verifikator (id_verifikator),
         CONSTRAINT fk_rekon_kasir FOREIGN KEY (id_kasir) REFERENCES pengguna (id_pengguna),
         CONSTRAINT fk_rekon_verifikator FOREIGN KEY (id_verifikator) REFERENCES pengguna (id_pengguna) ON DELETE SET NULL
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
   } finally {
     if (shouldRelease && connection && typeof connection.release === 'function') {

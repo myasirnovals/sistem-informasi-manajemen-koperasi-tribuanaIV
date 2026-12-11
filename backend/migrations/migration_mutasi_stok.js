@@ -32,7 +32,7 @@ async function migrateMutasiStok(externalConn = null) {
         KEY idx_mutasi_pengguna (id_pengguna),
         CONSTRAINT fk_mutasi_barang FOREIGN KEY (id_barang) REFERENCES barang (id_barang) ON DELETE SET NULL,
         CONSTRAINT fk_mutasi_pengguna FOREIGN KEY (id_pengguna) REFERENCES pengguna (id_pengguna) ON DELETE SET NULL
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
   } finally {
     if (shouldRelease && connection && typeof connection.release === 'function') {
