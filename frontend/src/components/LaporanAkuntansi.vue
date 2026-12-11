@@ -15,6 +15,7 @@ import {
 } from 'chart.js';
 import { Bar, Line, Doughnut } from 'vue-chartjs';
 import * as XLSX from 'xlsx';
+import RekonsiliasiKas from './RekonsiliasiKas.vue';
 
 ChartJS.register(
   Title,
@@ -480,6 +481,13 @@ onMounted(() => {
         >
           Kalkulasi SHU
         </button>
+        <button 
+          @click="activeTab = 'Rekonsiliasi Kas'" 
+          :class="activeTab === 'Rekonsiliasi Kas' ? 'bg-blue-600 text-white shadow-sm font-bold' : 'text-slate-500 hover:text-slate-700'"
+          class="px-4 py-2 rounded-md text-sm transition-all ml-1"
+        >
+          Rekonsiliasi Kas
+        </button>
       </div>
     </header>
 
@@ -849,6 +857,13 @@ onMounted(() => {
           </div>
         </div>
 
+      </div>
+
+      <!-- ==============================================
+           TAB: REKONSILIASI KAS
+           ============================================== -->
+      <div v-if="activeTab === 'Rekonsiliasi Kas'" class="flex-1 flex flex-col">
+        <RekonsiliasiKas :embedded="true" />
       </div>
 
     </div>
