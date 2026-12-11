@@ -5,7 +5,7 @@ const { verifyToken, verifyAdmin } = require('../middleware/auth.middleware');
 
 router.post('/login', authController.login);
 router.post('/logout', verifyToken, authController.logout);
-router.post('/reset-password', authController.resetPassword);
+router.post('/reset-password', verifyToken, authController.resetPassword);
 
 // Only admin can register new users
 router.post('/register', [verifyToken, verifyAdmin], authController.register);

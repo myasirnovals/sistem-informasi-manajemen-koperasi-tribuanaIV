@@ -202,6 +202,13 @@ exports.updateStatus = async (req, res) => {
 
       for (const item of details) {
         if (item.id_barang) {
+          const [bRows] = await connection.execute('SELECT stok_gudang, nama_barang FROM Barang WHERE id_barang = ? FOR UPDATE', [item.id_barang]);
+          if (bRows.length === 0) {
+            throw new Error(`Barang ID ${item.id_barang} tidak ditemukan`);
+          }
+          if (Number(bRows[0].stok_gudang || 0) < Number(item.jumlah || 0)) {
+            throw new Error(`Stok gudang tidak mencukupi untuk mutasi ${bRows[0].nama_barang}`);
+          }
           await connection.execute(
             `UPDATE Barang SET stok_gudang = stok_gudang - ?, ${kolomTujuan} = ${kolomTujuan} + ? WHERE id_barang = ?`,
             [item.jumlah, item.jumlah, item.id_barang]
@@ -319,12 +326,19 @@ exports.mutasiPO = async (req, res) => {
     let allMutated = true;
 
     for (const mItem of mutasi_items) {
-      if (mItem.jumlah_mutasi > 0 || mItem.harga_beli !== undefined) {
+      const jumlahMutasi = Number(mItem.jumlah_mutasi || 0);
+      if (!Number.isInteger(jumlahMutasi) || jumlahMutasi < 0) {
+        throw new Error(`Jumlah mutasi tidak valid untuk barang ID ${mItem.id_barang}`);
+      }
+      if (jumlahMutasi > 0 || mItem.harga_beli !== undefined) {
         // Cek stok_gudang apakah cukup jika ada mutasi
-        if (mItem.jumlah_mutasi > 0) {
-          const [barang] = await connection.execute('SELECT stok_gudang FROM Barang WHERE id_barang = ?', [mItem.id_barang]);
-          if (barang[0].stok_gudang < mItem.jumlah_mutasi) {
-             throw new Error(`Stok gudang tidak mencukupi untuk barang ID ${mItem.id_barang}`);
+        if (jumlahMutasi > 0) {
+          const [barang] = await connection.execute('SELECT stok_gudang FROM Barang WHERE id_barang = ? FOR UPDATE', [mItem.id_barang]);
+          if (barang.length === 0) {
+            throw new Error(`Barang dengan ID ${mItem.id_barang} tidak ditemukan`);
+          }
+          if (Number(barang[0].stok_gudang || 0) < jumlahMutasi) {
+            throw new Error(`Stok gudang tidak mencukupi untuk barang ID ${mItem.id_barang}`);
           }
         }
 
@@ -367,7 +381,7 @@ exports.mutasiPO = async (req, res) => {
     let newKet = keterangan_mutasi || null;
     if (pembelian.keterangan_mutasi) {
       if (keterangan_mutasi) {
-        newKet = pembelian.keterangan_mutasi + "\\n" + keterangan_mutasi;
+        newKet = pembelian.keterangan_mutasi + "\n" + keterangan_mutasi;
       } else {
         newKet = pembelian.keterangan_mutasi;
       }

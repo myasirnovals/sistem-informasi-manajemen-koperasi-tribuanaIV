@@ -22,7 +22,8 @@ exports.bayarHutang = async (req, res) => {
     const { id } = req.params;
     const { nominal_bayar, keterangan, metode_pembayaran } = req.body;
 
-    if (!nominal_bayar || nominal_bayar <= 0) {
+    const nominalBayar = Number(nominal_bayar);
+    if (!Number.isFinite(nominalBayar) || nominalBayar <= 0) {
       return res.status(400).json({ message: 'Nominal bayar tidak valid' });
     }
 
@@ -32,14 +33,15 @@ exports.bayarHutang = async (req, res) => {
     if (hutangRows.length === 0) throw new Error("Hutang tidak ditemukan");
     
     const hutang = hutangRows[0];
+    const sisaHutangSaatIni = Number(hutang.sisa_hutang || 0);
     
-    if (hutang.sisa_hutang < nominal_bayar) {
+    if (nominalBayar > sisaHutangSaatIni) {
       throw new Error("Nominal bayar melebihi sisa hutang");
     }
 
-    const newSisa = hutang.sisa_hutang - nominal_bayar;
+    const newSisa = Number((sisaHutangSaatIni - nominalBayar).toFixed(2));
     let newStatus = 'Sebagian';
-    if (newSisa === 0) newStatus = 'Lunas';
+    if (newSisa <= 0) newStatus = 'Lunas';
 
     await connection.execute(
       'UPDATE Hutang_Supplier SET sisa_hutang = ?, status_lunas = ? WHERE id_hutang = ?',
@@ -48,14 +50,14 @@ exports.bayarHutang = async (req, res) => {
 
     await connection.execute(
       'INSERT INTO Riwayat_Cicilan_Hutang (id_hutang, nominal_bayar, metode_pembayaran, keterangan) VALUES (?, ?, ?, ?)',
-      [id, nominal_bayar, metode_pembayaran || 'Transfer', keterangan || null]
+      [id, nominalBayar, metode_pembayaran || 'Transfer', keterangan || null]
     );
 
     // Jurnal Akuntansi Pelunasan Hutang
     await connection.execute(
       `INSERT INTO Jurnal_Akuntansi (keterangan, akun_debit, akun_kredit, nominal, id_transaksi_referensi, jenis_referensi) 
        VALUES (?, 'Hutang Dagang', 'Kas', ?, ?, 'Pelunasan Hutang')`,
-      [`Pelunasan Hutang ID ${id}`, nominal_bayar, id]
+      [`Pelunasan Hutang ID ${id}`, nominalBayar, id]
     );
 
     // Update status pembayaran di Pembelian jika lunas

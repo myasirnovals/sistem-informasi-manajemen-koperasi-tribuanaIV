@@ -33,6 +33,7 @@ const getDashboardData = async (req, res) => {
         t.total_bayar as total
       FROM Transaksi t
       LEFT JOIN Pengguna p ON t.id_pengguna = p.id_pengguna
+      WHERE t.total_bayar > 0
       ORDER BY t.waktu_transaksi DESC
       LIMIT 5
     `;
@@ -46,7 +47,7 @@ const getDashboardData = async (req, res) => {
         stok_grosir,
         stok_minimal as min
       FROM Barang 
-      WHERE stok_swalayan <= stok_minimal OR stok_grosir <= stok_minimal
+      WHERE is_active = 1 AND (stok_swalayan <= stok_minimal OR stok_grosir <= stok_minimal)
       ORDER BY nama_barang ASC
     `;
     const [peringatanStok] = await db.execute(queryStok);

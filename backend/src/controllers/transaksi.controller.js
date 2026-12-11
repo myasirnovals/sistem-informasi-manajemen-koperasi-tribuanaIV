@@ -57,7 +57,15 @@ const createTransaksi = async (req, res) => {
 
     for (const item of items) {
       const { id_barang, quantity, diskon } = item;
-      const discount = diskon || 0;
+      const qtyNum = Number(quantity);
+      const discount = Number(diskon || 0);
+
+      if (!Number.isInteger(qtyNum) || qtyNum <= 0) {
+        throw new Error(`Kuantitas untuk barang ID ${id_barang} harus berupa bilangan bulat lebih dari 0`);
+      }
+      if (!Number.isFinite(discount) || discount < 0) {
+        throw new Error(`Diskon untuk barang ID ${id_barang} tidak valid`);
+      }
 
       const [barangRows] = await connection.execute('SELECT * FROM Barang WHERE id_barang = ? FOR UPDATE', [id_barang]);
       if (barangRows.length === 0) {
@@ -65,38 +73,47 @@ const createTransaksi = async (req, res) => {
       }
 
       const barang = barangRows[0];
+      let unitPrice = 0;
       let subtotal = 0;
-      let modal_awal = barang.harga_beli * quantity;
+      const modal_awal = Number(barang.harga_beli || 0) * qtyNum;
 
       if (jenis_transaksi === 'Swalayan') {
-        if (barang.stok_swalayan < quantity) {
+        if (barang.stok_swalayan < qtyNum) {
           throw new Error(`Stok Swalayan tidak mencukupi untuk ${barang.nama_barang}`);
         }
-        subtotal = (barang.harga_swalayan * quantity) - discount;
+        unitPrice = Number(barang.harga_swalayan || 0);
+        subtotal = (unitPrice * qtyNum) - discount;
+        if (subtotal < 0) {
+          throw new Error(`Diskon melebihi total harga untuk ${barang.nama_barang}`);
+        }
         calculatedTotal += subtotal;
         calculatedKeuntungan += (subtotal - modal_awal);
 
         await connection.execute(
           'UPDATE Barang SET stok_swalayan = stok_swalayan - ? WHERE id_barang = ?',
-          [quantity, id_barang]
+          [qtyNum, id_barang]
         );
       } else if (jenis_transaksi === 'Grosir') {
-        if (barang.stok_grosir < quantity) {
+        if (barang.stok_grosir < qtyNum) {
           throw new Error(`Stok Grosir tidak mencukupi untuk ${barang.nama_barang}`);
         }
-        subtotal = (barang.harga_grosir * quantity) - discount;
+        unitPrice = Number(barang.harga_grosir || 0);
+        subtotal = (unitPrice * qtyNum) - discount;
+        if (subtotal < 0) {
+          throw new Error(`Diskon melebihi total harga untuk ${barang.nama_barang}`);
+        }
         calculatedTotal += subtotal;
         calculatedKeuntungan += (subtotal - modal_awal);
 
         await connection.execute(
           'UPDATE Barang SET stok_grosir = stok_grosir - ? WHERE id_barang = ?',
-          [quantity, id_barang]
+          [qtyNum, id_barang]
         );
       }
 
       await connection.execute(
-        'INSERT INTO detail_transaksi (id_transaksi, id_barang, quantity_barang, diskon, subtotal, snapshot_nama_barang, snapshot_harga_beli) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [id_transaksi, id_barang, quantity, discount, subtotal, barang.nama_barang, barang.harga_beli || 0]
+        'INSERT INTO detail_transaksi (id_transaksi, id_barang, quantity_barang, harga_satuan, diskon, subtotal, snapshot_nama_barang, snapshot_harga_beli) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [id_transaksi, id_barang, qtyNum, unitPrice, discount, subtotal, barang.nama_barang, barang.harga_beli || 0]
       );
     }
 
