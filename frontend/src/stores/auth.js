@@ -1,27 +1,36 @@
 import { defineStore } from 'pinia'
 import api from '../services/api'
+import { getDefaultRouteForRole, hasRoleAccess } from '../utils/rbac'
+
+function readStoredUser() {
+  try {
+    const raw = localStorage.getItem('user')
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    localStorage.removeItem('user')
+    return null
+  }
+}
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
-    user: JSON.parse(localStorage.getItem('user')) || null
+    user: readStoredUser()
   }),
   getters: {
     isAuthenticated: (state) => !!state.user,
     userRole: (state) => state.user?.nama_role || '',
     userRoleId: (state) => state.user?.id_role || 0,
+    defaultRoute: (state) => getDefaultRouteForRole(state.user?.nama_role || ''),
   },
   actions: {
+    canAccess(allowedRoles) {
+      return hasRoleAccess(this.userRole, allowedRoles)
+    },
     async login(username, password) {
-
-
-      try {
-        const response = await api.post('/auth/login', { username, password })
-        this.user = response.data.user
-        localStorage.setItem('user', JSON.stringify(this.user))
-        return response.data
-      } catch (error) {
-        throw error
-      }
+      const response = await api.post('/auth/login', { username, password })
+      this.user = response.data.user
+      localStorage.setItem('user', JSON.stringify(this.user))
+      return response.data
     },
     async logout() {
       try {

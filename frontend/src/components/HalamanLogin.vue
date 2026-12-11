@@ -54,8 +54,8 @@ const prosesLogin = async () => {
     
     await authStore.login(namaPengguna.value, kataSandi.value);
     
-    // Redirect ke halaman dashboard
-    router.push('/');
+    // Redirect ke halaman utama sesuai role pengguna
+    router.push(authStore.defaultRoute || '/');
   } catch (error) {
     errorMessage.value = error.response?.data?.message || 'Terjadi kesalahan saat login.';
   } finally {

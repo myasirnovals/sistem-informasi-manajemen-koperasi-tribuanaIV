@@ -1,13 +1,31 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
+import { canAccessPath } from '../utils/rbac';
 
 // useRoute digunakan untuk mendeteksi URL mana yang sedang aktif saat ini
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 const user = computed(() => authStore.user);
+const userRole = computed(() => authStore.userRole);
+
+const deniedPathNotice = ref('');
+watch(
+  () => route.query.denied,
+  (deniedPath) => {
+    if (deniedPath) {
+      deniedPathNotice.value = `Akses ke halaman "${deniedPath}" ditolak untuk peran ${userRole.value || 'Anda'}.`;
+      const cleanQuery = { ...route.query };
+      delete cleanQuery.denied;
+      router.replace({ path: route.path, query: cleanQuery });
+    }
+  },
+  { immediate: true }
+);
+
+const canSee = (path) => canAccessPath(userRole.value, path);
 
 const prosesLogout = async () => {
   await authStore.logout();
@@ -36,77 +54,77 @@ const prosesLogout = async () => {
         <!-- Daftar Menu Dinamis Menggunakan router-link -->
         <nav class="p-3 flex flex-col gap-1">
           
-          <router-link to="/" 
+          <router-link v-if="canSee('/')" to="/" 
             class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
             :class="route.path === '/' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>
             Dashboard
           </router-link>
           
-          <router-link v-if="user?.nama_role === 'Admin Sistem' || user?.nama_role === 'Admin Penjualan' || user?.nama_role === 'Admin Gudang'" to="/kelola-barang" 
+          <router-link v-if="canSee('/kelola-barang')" to="/kelola-barang" 
             class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
             :class="route.path === '/kelola-barang' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
             Kelola Barang
           </router-link>
 
-          <router-link v-if="user?.nama_role === 'Admin Sistem'" to="/kelola-anggota" 
+          <router-link v-if="canSee('/kelola-anggota')" to="/kelola-anggota" 
             class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
             :class="route.path === '/kelola-anggota' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
             Kelola Anggota
           </router-link>
 
-          <router-link v-if="user?.nama_role === 'Admin Sistem' || user?.nama_role === 'Admin Pembelian'" to="/kelola-supplier" 
+          <router-link v-if="canSee('/kelola-supplier')" to="/kelola-supplier" 
             class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
             :class="route.path === '/kelola-supplier' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
             Kelola Supplier
           </router-link>
 
-          <router-link v-if="['Admin Sistem', 'Admin Pembelian', 'Admin Order', 'Admin Gudang', 'Admin Penjualan'].includes(user?.nama_role)" to="/pembelian" 
+          <router-link v-if="canSee('/pembelian')" to="/pembelian" 
             class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
             :class="route.path === '/pembelian' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
             {{ user?.nama_role === 'Admin Order' ? 'List Order Barang' : 'Gudang & Pembelian' }}
           </router-link>
 
-          <router-link v-if="['Admin Sistem', 'Admin Gudang', 'Admin Penjualan'].includes(user?.nama_role)" to="/mutasi-stok"
+          <router-link v-if="canSee('/mutasi-stok')" to="/mutasi-stok"
             class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
             :class="route.path === '/mutasi-stok' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
             Mutasi Stok Gudang
           </router-link>
 
-          <router-link v-if="user?.nama_role === 'Admin Sistem'" to="/laporan-akuntansi" 
+          <router-link v-if="canSee('/laporan-akuntansi')" to="/laporan-akuntansi" 
             class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
             :class="route.path === '/laporan-akuntansi' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
             Akuntansi & Laporan
           </router-link>
 
-          <router-link v-if="['Admin Sistem', 'Admin Penjualan', 'Supervisor', 'Pimpinan', 'Kasir Swalayan', 'Kasir Grosir'].includes(user?.nama_role)" to="/rekonsiliasi-kas"
+          <router-link v-if="canSee('/rekonsiliasi-kas')" to="/rekonsiliasi-kas"
             class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
             :class="route.path === '/rekonsiliasi-kas' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" /></svg>
             Rekonsiliasi Kas
           </router-link>
 
-          <router-link v-if="user?.nama_role === 'Admin Sistem'" to="/kelola-pengguna" 
+          <router-link v-if="canSee('/kelola-pengguna')" to="/kelola-pengguna" 
             class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
             :class="route.path === '/kelola-pengguna' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
             Kelola Pengguna
           </router-link>
           
-          <router-link v-if="user?.nama_role === 'Admin Sistem' || user?.nama_role === 'Kasir Swalayan'" to="/kasir-swalayan" 
+          <router-link v-if="canSee('/kasir-swalayan')" to="/kasir-swalayan" 
             class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
             :class="route.path === '/kasir-swalayan' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
             Kasir Swalayan
           </router-link>
           
-          <router-link v-if="user?.nama_role === 'Admin Sistem' || user?.nama_role === 'Kasir Grosir'" to="/kasir-grosir" 
+          <router-link v-if="canSee('/kasir-grosir')" to="/kasir-grosir" 
             class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
             :class="route.path === '/kasir-grosir' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
@@ -130,6 +148,10 @@ const prosesLogout = async () => {
     </aside>
 
     <div class="flex-1 flex flex-col h-full overflow-hidden bg-white relative">
+      <div v-if="deniedPathNotice" class="bg-amber-50 border-b border-amber-200 px-6 py-2.5 flex justify-between items-center text-xs text-amber-800 flex-shrink-0">
+        <span>{{ deniedPathNotice }}</span>
+        <button @click="deniedPathNotice = ''" class="font-bold hover:underline ml-4">Tutup</button>
+      </div>
       <slot></slot>
     </div>
 

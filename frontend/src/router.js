@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from './stores/auth'
+import { ROUTE_ALLOWED_ROLES, resolveNavigationGuard } from './utils/rbac'
 
 // Impor semua komponen yang sudah kita buat
 import DashboardKoperasi from './components/DashboardKoperasi.vue'
@@ -19,18 +20,19 @@ import HalamanLogin from './components/HalamanLogin.vue'
 // Buat peta rutenya
 const routes = [
     { path: '/login', component: HalamanLogin },
-    { path: '/', component: DashboardKoperasi, meta: { requiresAuth: true } },
-    { path: '/kelola-barang', component: KelolaBarang, meta: { requiresAuth: true } },
-    { path: '/kelola-anggota', component: KelolaAnggota, meta: { requiresAuth: true } },
-    { path: '/kelola-supplier', component: KelolaSupplier, meta: { requiresAuth: true } },
+    { path: '/', component: DashboardKoperasi, meta: { requiresAuth: true, allowedRoles: ROUTE_ALLOWED_ROLES['/'] } },
+    { path: '/kelola-barang', component: KelolaBarang, meta: { requiresAuth: true, allowedRoles: ROUTE_ALLOWED_ROLES['/kelola-barang'] } },
+    { path: '/kelola-anggota', component: KelolaAnggota, meta: { requiresAuth: true, allowedRoles: ROUTE_ALLOWED_ROLES['/kelola-anggota'] } },
+    { path: '/kelola-supplier', component: KelolaSupplier, meta: { requiresAuth: true, allowedRoles: ROUTE_ALLOWED_ROLES['/kelola-supplier'] } },
 
-    { path: '/pembelian', component: PembelianGudang, meta: { requiresAuth: true } },
-    { path: '/mutasi-stok', component: MutasiStok, meta: { requiresAuth: true } },
-    { path: '/laporan-akuntansi', component: LaporanAkuntansi, meta: { requiresAuth: true } },
-    { path: '/rekonsiliasi-kas', component: RekonsiliasiKas, meta: { requiresAuth: true } },
-    { path: '/kelola-pengguna', component: KelolaPengguna, meta: { requiresAuth: true } },
-    { path: '/kasir-swalayan', component: KasirSwalayan, meta: { requiresAuth: true } },
-    { path: '/kasir-grosir', component: KasirGrosir, meta: { requiresAuth: true } },
+    { path: '/pembelian', component: PembelianGudang, meta: { requiresAuth: true, allowedRoles: ROUTE_ALLOWED_ROLES['/pembelian'] } },
+    { path: '/mutasi-stok', component: MutasiStok, meta: { requiresAuth: true, allowedRoles: ROUTE_ALLOWED_ROLES['/mutasi-stok'] } },
+    { path: '/laporan-akuntansi', component: LaporanAkuntansi, meta: { requiresAuth: true, allowedRoles: ROUTE_ALLOWED_ROLES['/laporan-akuntansi'] } },
+    { path: '/rekonsiliasi-kas', component: RekonsiliasiKas, meta: { requiresAuth: true, allowedRoles: ROUTE_ALLOWED_ROLES['/rekonsiliasi-kas'] } },
+    { path: '/kelola-pengguna', component: KelolaPengguna, meta: { requiresAuth: true, allowedRoles: ROUTE_ALLOWED_ROLES['/kelola-pengguna'] } },
+    { path: '/kasir-swalayan', component: KasirSwalayan, meta: { requiresAuth: true, allowedRoles: ROUTE_ALLOWED_ROLES['/kasir-swalayan'] } },
+    { path: '/kasir-grosir', component: KasirGrosir, meta: { requiresAuth: true, allowedRoles: ROUTE_ALLOWED_ROLES['/kasir-grosir'] } },
+    { path: '/:pathMatch(.*)*', redirect: '/' }
 ]
 
 const router = createRouter({
@@ -38,16 +40,20 @@ const router = createRouter({
     routes,
 })
 
-// Navigation Guard
+// Strict Navigation & Role Guard
 router.beforeEach((to, from, next) => {
     const authStore = useAuthStore();
-    const isAuthenticated = authStore.isAuthenticated;
-    if (to.meta.requiresAuth && !isAuthenticated) {
-        next('/login');
-    } else if (to.path === '/login' && isAuthenticated) {
-        next('/');
-    } else {
+    const decision = resolveNavigationGuard({
+        toPath: to.path,
+        toMeta: to.meta,
+        isAuthenticated: authStore.isAuthenticated,
+        userRole: authStore.userRole
+    });
+
+    if (decision === true) {
         next();
+    } else {
+        next(decision);
     }
 });
 
