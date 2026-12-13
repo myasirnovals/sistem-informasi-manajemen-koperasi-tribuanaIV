@@ -337,7 +337,7 @@ test('transaksiController.createTransaksi: rollback saat qty tidak valid (0, pec
         { user: { id_pengguna: 2 }, body: { jenis_transaksi: 'Swalayan', items: [{ id_barang: 1, quantity: badQty }] } },
         res
       );
-      assert.equal(res.statusCode, 500);
+      assert.equal(res.statusCode, 400);
       assert.equal(rolledBack, true);
     });
   }
@@ -361,7 +361,7 @@ test('transaksiController.createTransaksi: rollback saat qty tidak valid (0, pec
       { user: { id_pengguna: 2 }, body: { jenis_transaksi: 'Swalayan', items: [{ id_barang: 1, quantity: 5 }] } },
       res
     );
-    assert.equal(res.statusCode, 500);
+    assert.equal(res.statusCode, 400);
     assert.equal(stockRolledBack, true);
     assert.match(res.body.message, /Stok Swalayan tidak mencukupi/);
   });
@@ -406,7 +406,7 @@ test('transaksiController.createTransaksi: tolak pelanggaran batas voucher (non-
         },
         res
       );
-      assert.equal(res.statusCode, 500);
+      assert.equal(res.statusCode, 400);
       assert.equal(rolledBack, true);
       assert.match(res.body.message, tc.expectMsg);
     });

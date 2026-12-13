@@ -141,7 +141,7 @@ test('transaksiController.createTransaksi [Negatif & BVA]: rollback atomik jika 
       },
       resFail
     );
-    assert.equal(resFail.statusCode, 500);
+    assert.equal(resFail.statusCode, 400);
     assert.match(resFail.body.message, /Stok Swalayan tidak mencukupi/);
     assert.equal(committed, false);
     assert.equal(rolledBack, true);
@@ -177,7 +177,7 @@ test('transaksiController.createTransaksi [Negatif & BVA]: rollback atomik jika 
       },
       resBva
     );
-    assert.equal(resBva.statusCode, 500);
+    assert.equal(resBva.statusCode, 400);
     assert.match(resBva.body.message, /minimal pembelanjaan Rp 100\.000/);
     assert.equal(voucherRolledBack, true);
   });

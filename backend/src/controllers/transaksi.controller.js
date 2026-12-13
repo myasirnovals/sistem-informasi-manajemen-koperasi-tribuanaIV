@@ -1,6 +1,12 @@
 const db = require('../config/db');
 const { verifySupervisorPin } = require('../utils/supervisorPin');
 
+const createValidationError = (message, statusCode = 400) => {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+};
+
 /**
  * Insert a void audit entry into void_log without ever storing plaintext PIN.
  * @param {object} executor - MySQL connection or pool
@@ -30,7 +36,14 @@ const createTransaksi = async (req, res) => {
   try {
     const { jenis_transaksi, total_bayar, items, nrp, metode_pembayaran, nominal_voucher } = req.body;
     const paymentMethod = metode_pembayaran || 'Cash';
-    const voucherAmount = parseFloat(nominal_voucher) || 0;
+    const rawVoucher = nominal_voucher === undefined || nominal_voucher === null || nominal_voucher === ''
+      ? 0
+      : Number(nominal_voucher);
+
+    if (!Number.isFinite(rawVoucher) || rawVoucher < 0) {
+      return res.status(400).json({ message: 'Nominal voucher tidak valid' });
+    }
+    const voucherAmount = rawVoucher;
 
     if (!jenis_transaksi || !items || items.length === 0) {
       return res.status(400).json({ message: 'Jenis transaksi dan item wajib diisi' });
@@ -61,15 +74,15 @@ const createTransaksi = async (req, res) => {
       const discount = Number(diskon || 0);
 
       if (!Number.isInteger(qtyNum) || qtyNum <= 0) {
-        throw new Error(`Kuantitas untuk barang ID ${id_barang} harus berupa bilangan bulat lebih dari 0`);
+        throw createValidationError(`Kuantitas untuk barang ID ${id_barang} harus berupa bilangan bulat lebih dari 0`);
       }
       if (!Number.isFinite(discount) || discount < 0) {
-        throw new Error(`Diskon untuk barang ID ${id_barang} tidak valid`);
+        throw createValidationError(`Diskon untuk barang ID ${id_barang} tidak valid`);
       }
 
       const [barangRows] = await connection.execute('SELECT * FROM Barang WHERE id_barang = ? FOR UPDATE', [id_barang]);
       if (barangRows.length === 0) {
-        throw new Error(`Barang dengan ID ${id_barang} tidak ditemukan`);
+        throw createValidationError(`Barang dengan ID ${id_barang} tidak ditemukan`);
       }
 
       const barang = barangRows[0];
@@ -79,12 +92,12 @@ const createTransaksi = async (req, res) => {
 
       if (jenis_transaksi === 'Swalayan') {
         if (barang.stok_swalayan < qtyNum) {
-          throw new Error(`Stok Swalayan tidak mencukupi untuk ${barang.nama_barang}`);
+          throw createValidationError(`Stok Swalayan tidak mencukupi untuk ${barang.nama_barang}`);
         }
         unitPrice = Number(barang.harga_swalayan || 0);
         subtotal = (unitPrice * qtyNum) - discount;
         if (subtotal < 0) {
-          throw new Error(`Diskon melebihi total harga untuk ${barang.nama_barang}`);
+          throw createValidationError(`Diskon melebihi total harga untuk ${barang.nama_barang}`);
         }
         calculatedTotal += subtotal;
         calculatedKeuntungan += (subtotal - modal_awal);
@@ -95,12 +108,12 @@ const createTransaksi = async (req, res) => {
         );
       } else if (jenis_transaksi === 'Grosir') {
         if (barang.stok_grosir < qtyNum) {
-          throw new Error(`Stok Grosir tidak mencukupi untuk ${barang.nama_barang}`);
+          throw createValidationError(`Stok Grosir tidak mencukupi untuk ${barang.nama_barang}`);
         }
         unitPrice = Number(barang.harga_grosir || 0);
         subtotal = (unitPrice * qtyNum) - discount;
         if (subtotal < 0) {
-          throw new Error(`Diskon melebihi total harga untuk ${barang.nama_barang}`);
+          throw createValidationError(`Diskon melebihi total harga untuk ${barang.nama_barang}`);
         }
         calculatedTotal += subtotal;
         calculatedKeuntungan += (subtotal - modal_awal);
@@ -118,23 +131,23 @@ const createTransaksi = async (req, res) => {
     }
 
     if (voucherAmount > 0) {
-      if (!nrp) throw new Error('Pembayaran voucher hanya bisa digunakan oleh anggota.');
+      if (!nrp) throw createValidationError('Pembayaran voucher hanya bisa digunakan oleh anggota.');
       if (calculatedTotal < 100000) {
-        throw new Error('Voucher hanya dapat digunakan dengan minimal pembelanjaan Rp 100.000.');
+        throw createValidationError('Voucher hanya dapat digunakan dengan minimal pembelanjaan Rp 100.000.');
       }
       if (voucherAmount % 100000 !== 0) {
-        throw new Error('Penggunaan voucher harus dalam kelipatan Rp 100.000 (jatah per bulan).');
+        throw createValidationError('Penggunaan voucher harus dalam kelipatan Rp 100.000 (jatah per bulan).');
       }
       if (voucherAmount > calculatedTotal) {
-        throw new Error(`Nominal voucher (${voucherAmount}) melebihi total belanja (${calculatedTotal}).`);
+        throw createValidationError(`Nominal voucher (${voucherAmount}) melebihi total belanja (${calculatedTotal}).`);
       }
 
       const [anggotaRows] = await connection.execute('SELECT * FROM Anggota WHERE nrp = ? FOR UPDATE', [nrp]);
-      if (anggotaRows.length === 0) throw new Error('Anggota tidak ditemukan.');
+      if (anggotaRows.length === 0) throw createValidationError('Anggota tidak ditemukan.');
 
       const anggota = anggotaRows[0];
       if (voucherAmount > parseFloat(anggota.saldo_voucher)) {
-        throw new Error('Saldo voucher anggota tidak mencukupi.');
+        throw createValidationError('Saldo voucher anggota tidak mencukupi.');
       }
 
       // Potong saldo anggota
@@ -165,8 +178,15 @@ const createTransaksi = async (req, res) => {
 
   } catch (error) {
     if (connection) await connection.rollback();
-    console.error('Error creating transaksi:', error);
-    res.status(500).json({ message: error.message || 'Terjadi kesalahan pada server internal' });
+    const statusCode = error.statusCode || 500;
+    if (statusCode >= 500) {
+      console.error('Error creating transaksi:', error);
+    }
+    res.status(statusCode).json({
+      message: statusCode >= 500
+        ? (error.message || 'Terjadi kesalahan pada server internal')
+        : error.message
+    });
   } finally {
     if (connection) connection.release();
   }
