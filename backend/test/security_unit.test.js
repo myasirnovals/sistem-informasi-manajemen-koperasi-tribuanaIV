@@ -5,6 +5,7 @@ const bcrypt = require('bcrypt');
 
 const db = require('../src/config/db');
 const { verifyToken, authorizeRole } = require('../src/middleware/auth.middleware');
+const { isAllowedCorsOrigin, securityHeaders } = require('../src/middleware/security.middleware');
 const authController = require('../src/controllers/auth.controller');
 const transaksiController = require('../src/controllers/transaksi.controller');
 const barangController = require('../src/controllers/barang.controller');
@@ -559,4 +560,29 @@ test('audit finding: createPembelian belum memvalidasi jumlah <= 0 / harga_satua
     assert.equal(res.statusCode, 201);
     assert.equal(res.body.total_biaya, -5000);
   });
+});
+
+test('security.middleware [Issue #32]: strict CORS whitelist menolak origin arbitrer & memasang HTTP security headers', () => {
+  const env = { FRONTEND_URL: 'https://koperasi-tribuana.vercel.app/' };
+
+  assert.equal(isAllowedCorsOrigin(undefined, env), true);
+  assert.equal(isAllowedCorsOrigin('http://localhost:5173', env), true);
+  assert.equal(isAllowedCorsOrigin('http://127.0.0.1:5173', env), true);
+  assert.equal(isAllowedCorsOrigin('https://koperasi-tribuana.vercel.app', env), true);
+
+  assert.equal(isAllowedCorsOrigin('https://untrusted-attacker.example', env), false);
+  assert.equal(isAllowedCorsOrigin('http://localhost.evil.com', env), false);
+  assert.equal(isAllowedCorsOrigin('http://127.0.0.1.evil.com', env), false);
+
+  const headers = {};
+  let nextCalled = false;
+  securityHeaders(
+    {},
+    { setHeader(k, v) { headers[k.toLowerCase()] = v; } },
+    () => { nextCalled = true; }
+  );
+  assert.equal(nextCalled, true);
+  assert.equal(headers['x-content-type-options'], 'nosniff');
+  assert.equal(headers['x-frame-options'], 'DENY');
+  assert.ok(headers['content-security-policy']);
 });

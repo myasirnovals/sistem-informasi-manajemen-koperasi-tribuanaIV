@@ -3,19 +3,14 @@ const cors = require('cors');
 const morgan = require('morgan');
 const cookieParser = require('cookie-parser');
 require('dotenv').config();
+const { createCorsOptions, securityHeaders } = require('./middleware/security.middleware');
 
 const app = express();
 const port = process.env.PORT || 3000;
 
-app.use(cors({
-  origin: (origin, callback) => {
-    if (!origin || origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1')) {
-      return callback(null, true);
-    }
-    return callback(null, origin);
-  },
-  credentials: true
-}));
+app.disable('x-powered-by');
+app.use(securityHeaders);
+app.use(cors(createCorsOptions()));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
