@@ -246,7 +246,7 @@ test('IT-08 [Negatif ACID Rollback]: Transaksi 2 item gagal di item ke-2 -> stok
       ]
     }
   });
-  assert.equal(resFail.status, 500);
+  assert.equal(resFail.status, 400);
 
   const [[brg1]] = await db.execute('SELECT stok_swalayan FROM barang WHERE id_barang = ?', [ctx.barangId1]);
   assert.equal(brg1.stok_swalayan, 8); // Tetap 8 karena ROLLBACK!

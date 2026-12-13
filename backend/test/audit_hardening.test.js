@@ -131,7 +131,7 @@ test('transaksi.controller createTransaksi: menolak quantity <= 0 dan menyimpan 
         },
         res
       );
-      assert.equal(res.statusCode, 500);
+      assert.equal(res.statusCode, 400);
       assert.equal(rolledBack, true);
       assert.match(res.body.message, /bilangan bulat lebih dari 0/);
     }
