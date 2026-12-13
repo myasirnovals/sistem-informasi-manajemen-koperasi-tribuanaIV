@@ -150,14 +150,16 @@ test('auth.middleware [Positif & Negatif]: verifyToken, verifyAdmin, authorizeRo
   assert.equal(tokenNext, true);
   assert.equal(reqValid.user.username, 'admin_sistem');
 
-  // verifyAdmin: kasir ditolak 403, admin lolos
-  await withStubbedExecute(async () => [[{ nama_role: 'Kasir Swalayan' }]], async () => {
-    const resKasir = createMockRes();
-    await authMiddleware.verifyAdmin({ user: { id_role: 2 } }, resKasir, () => {
-      throw new Error('Should not call next');
+  // verifyAdmin: kasir & Admin Order (non-superadmin) ditolak 403, hanya Admin Sistem lolos
+  for (const deniedRole of ['Kasir Swalayan', 'Admin Order', 'Admin Gudang', 'Admin Pembelian']) {
+    await withStubbedExecute(async () => [[{ nama_role: deniedRole }]], async () => {
+      const resDenied = createMockRes();
+      await authMiddleware.verifyAdmin({ user: { id_role: 5 } }, resDenied, () => {
+        throw new Error(`Role ${deniedRole} should not pass verifyAdmin`);
+      });
+      assert.equal(resDenied.statusCode, 403);
     });
-    assert.equal(resKasir.statusCode, 403);
-  });
+  }
 
   await withStubbedExecute(async () => [[{ nama_role: 'Admin Sistem' }]], async () => {
     let adminNext = false;
@@ -166,4 +168,41 @@ test('auth.middleware [Positif & Negatif]: verifyToken, verifyAdmin, authorizeRo
     });
     assert.equal(adminNext, true);
   });
+});
+
+test('pembelian.routes & anggota.routes [Issue #32]: Kasir Swalayan ditolak 403 pada GET /pembelian & GET /anggota/rekap-voucher', async () => {
+  const pembelianRouter = require('../src/routes/pembelian.routes');
+  const anggotaRouter = require('../src/routes/anggota.routes');
+
+  const getRouteMiddlewares = (router, method, path) => {
+    const layer = router.stack.find((l) => l.route && l.route.path === path && l.route.methods[method]);
+    assert.ok(layer, `Route ${method.toUpperCase()} ${path} must exist`);
+    return layer.route.stack.map((s) => s.handle);
+  };
+
+  const kasirToken = jwt.sign(
+    { id_pengguna: 2, id_role: 2, username: 'kasir_swalayan' },
+    process.env.JWT_SECRET || 'supersecretjwtkey_koperasi'
+  );
+
+  for (const [router, path] of [
+    [pembelianRouter, '/'],
+    [anggotaRouter, '/rekap-voucher']
+  ]) {
+    const handlers = getRouteMiddlewares(router, 'get', path);
+    const req = { headers: { authorization: `Bearer ${kasirToken}` }, cookies: {} };
+    const res = createMockRes();
+
+    await withStubbedExecute(async () => [[{ nama_role: 'Kasir Swalayan' }]], async () => {
+      let idx = 0;
+      const runNext = async () => {
+        const fn = handlers[idx++];
+        if (!fn) return;
+        await fn(req, res, runNext);
+      };
+      await runNext();
+    });
+
+    assert.equal(res.statusCode, 403, `Kasir must receive 403 on GET ${path}`);
+  }
 });

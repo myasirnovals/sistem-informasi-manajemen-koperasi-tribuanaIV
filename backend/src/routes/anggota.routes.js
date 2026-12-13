@@ -1,13 +1,15 @@
 const express = require('express');
 const router = express.Router();
 const anggotaController = require('../controllers/anggota.controller');
-const { verifyToken, verifyAdmin } = require('../middleware/auth.middleware');
+const { verifyToken, verifyAdmin, authorizeRole } = require('../middleware/auth.middleware');
 
-// GET rekap voucher seluruh anggota (Excel export)
-router.get('/rekap-voucher', verifyToken, anggotaController.getRekapVoucherAll);
+const ALLOWED_REKAP_ANGGOTA_ROLES = ['Admin Sistem', 'Supervisor', 'Pimpinan'];
+
+// GET rekap voucher seluruh anggota (khusus Admin Sistem / Supervisor / Pimpinan)
+router.get('/rekap-voucher', verifyToken, authorizeRole(ALLOWED_REKAP_ANGGOTA_ROLES), anggotaController.getRekapVoucherAll);
 
 // GET detail cetak laporan resmi anggota individu
-router.get('/:nrp/detail-cetak', verifyToken, anggotaController.getDetailCetakAnggota);
+router.get('/:nrp/detail-cetak', verifyToken, authorizeRole(ALLOWED_REKAP_ANGGOTA_ROLES), anggotaController.getDetailCetakAnggota);
 
 // GET all anggota
 router.get('/', verifyToken, anggotaController.getAllAnggota);
