@@ -59,14 +59,54 @@ exports.getSupplierById = async (req, res) => {
   }
 };
 
+const HTML_TAG_PATTERN = /[<>]/;
+const VALID_KONTAK_PATTERN = /^[0-9+\-\s()./]+$/;
+
+const validateSupplierPayload = ({ nama_supplier, kontak, alamat }) => {
+  const cleanNama = nama_supplier !== undefined && nama_supplier !== null ? String(nama_supplier).trim() : '';
+  if (!cleanNama) {
+    return { error: 'Nama supplier wajib diisi' };
+  }
+  if (cleanNama.length > 150) {
+    return { error: 'Nama supplier maksimal 150 karakter' };
+  }
+  if (HTML_TAG_PATTERN.test(cleanNama)) {
+    return { error: 'Nama supplier tidak boleh mengandung tag HTML atau skrip' };
+  }
+
+  let cleanKontak = null;
+  if (kontak !== undefined && kontak !== null && String(kontak).trim() !== '') {
+    cleanKontak = String(kontak).trim();
+    if (HTML_TAG_PATTERN.test(cleanKontak)) {
+      return { error: 'Kontak supplier tidak boleh mengandung tag HTML atau skrip' };
+    }
+    if (cleanKontak.length > 25 || !VALID_KONTAK_PATTERN.test(cleanKontak)) {
+      return { error: 'Format nomor kontak/telepon supplier tidak valid (maksimal 25 karakter numerik/telepon)' };
+    }
+  }
+
+  let cleanAlamat = null;
+  if (alamat !== undefined && alamat !== null && String(alamat).trim() !== '') {
+    cleanAlamat = String(alamat).trim();
+    if (HTML_TAG_PATTERN.test(cleanAlamat)) {
+      return { error: 'Alamat supplier tidak boleh mengandung tag HTML atau skrip' };
+    }
+    if (cleanAlamat.length > 500) {
+      return { error: 'Alamat supplier maksimal 500 karakter' };
+    }
+  }
+
+  return { nama_supplier: cleanNama, kontak: cleanKontak, alamat: cleanAlamat };
+};
+
 exports.createSupplier = async (req, res) => {
   try {
-    const { nama_supplier, kontak, alamat } = req.body;
-    if (!nama_supplier) return res.status(400).json({ message: 'Nama supplier wajib diisi' });
+    const validated = validateSupplierPayload(req.body || {});
+    if (validated.error) return res.status(400).json({ message: validated.error });
 
     const [result] = await db.execute(
       'INSERT INTO supplier (nama_supplier, kontak, alamat, is_active) VALUES (?, ?, ?, 1)',
-      [nama_supplier, kontak || null, alamat || null]
+      [validated.nama_supplier, validated.kontak, validated.alamat]
     );
     res.status(201).json({ id: result.insertId, message: 'Supplier berhasil ditambahkan' });
   } catch (error) {
@@ -78,11 +118,13 @@ exports.createSupplier = async (req, res) => {
 exports.updateSupplier = async (req, res) => {
   try {
     const { id } = req.params;
-    const { nama_supplier, kontak, alamat, is_active } = req.body;
+    const { is_active } = req.body || {};
+    const validated = validateSupplierPayload(req.body || {});
+    if (validated.error) return res.status(400).json({ message: validated.error });
 
     const [result] = await db.execute(
       'UPDATE supplier SET nama_supplier = ?, kontak = ?, alamat = ?, is_active = ? WHERE id_supplier = ?',
-      [nama_supplier, kontak || null, alamat || null, is_active !== undefined ? is_active : 1, id]
+      [validated.nama_supplier, validated.kontak, validated.alamat, is_active !== undefined ? is_active : 1, id]
     );
     if (result.affectedRows === 0) return res.status(404).json({ message: 'Supplier tidak ditemukan' });
     res.json({ message: 'Supplier berhasil diupdate' });

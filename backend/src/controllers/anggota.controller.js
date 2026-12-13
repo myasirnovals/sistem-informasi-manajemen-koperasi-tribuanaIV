@@ -76,6 +76,9 @@ const createAnggota = async (req, res) => {
     if (!nrp || !nama || !pangkat) {
       return res.status(400).json({ message: 'NRP, nama, dan pangkat wajib diisi' });
     }
+    if (/[<>]/.test(String(nrp)) || /[<>]/.test(String(nama)) || /[<>]/.test(String(pangkat))) {
+      return res.status(400).json({ message: 'Input anggota tidak boleh mengandung karakter HTML' });
+    }
     
     const [existingRows] = await db.execute('SELECT * FROM Anggota WHERE nrp = ?', [nrp]);
     if (existingRows.length > 0) {
@@ -109,12 +112,18 @@ const updateAnggota = async (req, res) => {
     let params = [];
     
     if (nama !== undefined) {
+      if (!String(nama).trim() || /[<>]/.test(String(nama))) {
+        return res.status(400).json({ message: 'Nama anggota tidak valid' });
+      }
       updateFields.push('nama = ?');
-      params.push(nama);
+      params.push(String(nama).trim());
     }
     if (pangkat !== undefined) {
+      if (!String(pangkat).trim() || /[<>]/.test(String(pangkat))) {
+        return res.status(400).json({ message: 'Pangkat anggota tidak valid' });
+      }
       updateFields.push('pangkat = ?');
-      params.push(pangkat);
+      params.push(String(pangkat).trim());
     }
     if (is_active !== undefined) {
       updateFields.push('is_active = ?');
@@ -125,12 +134,20 @@ const updateAnggota = async (req, res) => {
       params.push(jenis_anggota);
     }
     if (simpanan !== undefined) {
+      const simpananNum = Number(simpanan);
+      if (!Number.isFinite(simpananNum) || simpananNum < 0) {
+        return res.status(400).json({ message: 'Simpanan anggota tidak boleh bernilai negatif' });
+      }
       updateFields.push('simpanan = ?');
-      params.push(simpanan);
+      params.push(simpananNum);
     }
     if (saldo_voucher !== undefined) {
+      const saldoNum = Number(saldo_voucher);
+      if (!Number.isFinite(saldoNum) || saldoNum < 0) {
+        return res.status(400).json({ message: 'Saldo voucher tidak boleh bernilai negatif' });
+      }
       updateFields.push('saldo_voucher = ?');
-      params.push(saldo_voucher);
+      params.push(saldoNum);
     }
     
     if (updateFields.length === 0) {

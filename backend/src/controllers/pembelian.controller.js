@@ -56,8 +56,42 @@ exports.createPembelian = async (req, res) => {
     const { kategori, id_supplier, items, metode_pembayaran, jatuh_tempo } = req.body;
     const id_pengguna = req.user.id_pengguna;
 
-    if (!kategori || !id_supplier || !items || items.length === 0) {
+    if (!kategori || !id_supplier || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ message: 'Data tidak lengkap (kategori, id_supplier, items wajib diisi)' });
+    }
+
+    if (jatuh_tempo) {
+      const parsedDate = new Date(jatuh_tempo);
+      if (Number.isNaN(parsedDate.getTime())) {
+        return res.status(400).json({ message: 'Format tanggal jatuh tempo tidak valid' });
+      }
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const dueDate = new Date(parsedDate.getFullYear(), parsedDate.getMonth(), parsedDate.getDate());
+      if (dueDate < today) {
+        return res.status(400).json({ message: 'Tanggal jatuh tempo tidak boleh di masa lampau' });
+      }
+    }
+
+    for (const item of items) {
+      const qtyNum = Number(item.jumlah);
+      const priceNum = Number(item.harga_satuan);
+      if (!Number.isInteger(qtyNum) || qtyNum <= 0) {
+        return res.status(400).json({ message: 'Jumlah barang pembelian harus bilangan bulat lebih dari 0' });
+      }
+      if (!Number.isFinite(priceNum) || priceNum < 0) {
+        return res.status(400).json({ message: 'Harga satuan pembelian tidak boleh negatif' });
+      }
+      if (!item.id_barang && item.barang_baru) {
+        if (!item.barang_baru.nama_barang || !String(item.barang_baru.nama_barang).trim()) {
+          return res.status(400).json({ message: 'Nama barang baru wajib diisi' });
+        }
+        for (const numField of ['harga_beli', 'harga_swalayan', 'harga_grosir', 'stok_minimal']) {
+          if (item.barang_baru[numField] !== undefined && Number(item.barang_baru[numField]) < 0) {
+            return res.status(400).json({ message: `Nilai ${numField} tidak boleh negatif` });
+          }
+        }
+      }
     }
 
     await connection.beginTransaction();
@@ -265,7 +299,21 @@ exports.editPO = async (req, res) => {
   try {
     const { id } = req.params;
     const { items } = req.body;
-    
+
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ message: 'Item PO wajib diisi' });
+    }
+    for (const item of items) {
+      const qtyNum = Number(item.jumlah);
+      const priceNum = Number(item.harga_satuan);
+      if (!Number.isInteger(qtyNum) || qtyNum <= 0) {
+        return res.status(400).json({ message: 'Jumlah barang PO harus bilangan bulat lebih dari 0' });
+      }
+      if (!Number.isFinite(priceNum) || priceNum < 0) {
+        return res.status(400).json({ message: 'Harga satuan PO tidak boleh negatif' });
+      }
+    }
+
     await connection.beginTransaction();
 
     let total_biaya = 0;
