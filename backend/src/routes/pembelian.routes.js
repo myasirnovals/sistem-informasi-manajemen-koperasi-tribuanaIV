@@ -3,11 +3,13 @@ const router = express.Router();
 const pembelianController = require('../controllers/pembelian.controller');
 const { verifyToken, verifyAdmin, authorizeRole } = require('../middleware/auth.middleware');
 
-// GET all pembelian (bisa diakses admin pembelian & gudang)
-router.get('/', verifyToken, pembelianController.getAllPembelian);
+const ALLOWED_VIEW_PEMBELIAN_ROLES = ['Admin Sistem', 'Admin Pembelian', 'Admin Order', 'Admin Gudang', 'Admin Penjualan'];
+
+// GET all pembelian (khusus role operasional gudang & pembelian, bukan kasir)
+router.get('/', verifyToken, authorizeRole(ALLOWED_VIEW_PEMBELIAN_ROLES), pembelianController.getAllPembelian);
 
 // GET pembelian by ID
-router.get('/:id', verifyToken, pembelianController.getPembelianById);
+router.get('/:id', verifyToken, authorizeRole(ALLOWED_VIEW_PEMBELIAN_ROLES), pembelianController.getPembelianById);
 
 // POST pembelian baru (idealnya oleh admin pembelian)
 router.post('/', verifyToken, authorizeRole(['Admin Sistem', 'Admin Pembelian']), pembelianController.createPembelian);

@@ -26,6 +26,8 @@ const verifyToken = (req, res, next) => {
   });
 };
 
+const STRICT_ADMIN_ROLES = ['Admin Sistem'];
+
 const verifyAdmin = async (req, res, next) => {
   try {
     const id_role = req.user.id_role;
@@ -36,12 +38,12 @@ const verifyAdmin = async (req, res, next) => {
       return res.status(403).json({ message: 'Role (peran) tidak ditemukan' });
     }
 
-    const roleName = roles[0].nama_role.toLowerCase();
+    const roleName = String(roles[0].nama_role || '').trim();
 
-    if (roleName.includes('admin')) {
+    if (STRICT_ADMIN_ROLES.includes(roleName)) {
       next();
     } else {
-      return res.status(403).json({ message: 'Akses khusus Admin. Anda tidak diizinkan.' });
+      return res.status(403).json({ message: 'Akses khusus Admin Sistem. Anda tidak diizinkan.' });
     }
   } catch (error) {
     return res.status(500).json({ message: 'Terjadi kesalahan saat memeriksa hak akses' });
