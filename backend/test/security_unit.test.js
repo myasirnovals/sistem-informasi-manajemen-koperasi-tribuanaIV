@@ -11,6 +11,7 @@ const transaksiController = require('../src/controllers/transaksi.controller');
 const barangController = require('../src/controllers/barang.controller');
 const anggotaController = require('../src/controllers/anggota.controller');
 const pembelianController = require('../src/controllers/pembelian.controller');
+const supplierController = require('../src/controllers/supplier.controller');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'supersecretjwtkey_koperasi';
 
@@ -534,32 +535,73 @@ test('pembelianController.createPembelian: menolak item kosong (400) dan id_bara
   });
 });
 
-test('audit finding: createPembelian belum memvalidasi jumlah <= 0 / harga_satuan < 0 (tercatat untuk perbaikan)', async () => {
-  const mockConn = {
-    async beginTransaction() {},
-    async commit() {},
-    async rollback() {},
-    release() {},
-    async execute(sql) {
-      if (sql.includes('INSERT INTO Pembelian')) return [{ insertId: 51 }];
-      if (sql.includes('SELECT nama_barang FROM Barang')) return [[{ nama_barang: 'Teh' }]];
-      return [{ affectedRows: 1 }];
-    },
-  };
-  await withStubbedDb({ getConnectionImpl: async () => mockConn }, async () => {
-    const res = createMockRes();
+test('pembelianController.createPembelian [Issue #32]: menolak jumlah <= 0, harga_satuan < 0, dan jatuh_tempo lampau (400)', async () => {
+  await withStubbedDb({ getConnectionImpl: async () => ({ release() {} }) }, async () => {
+    const rNegQty = createMockRes();
     await pembelianController.createPembelian(
       {
         user: { id_pengguna: 4 },
         body: { kategori: 'Swalayan', id_supplier: 1, items: [{ id_barang: 1, jumlah: -5, harga_satuan: 1000 }] },
       },
-      res
+      rNegQty
     );
-    // Regression audit marker: currently returns 201 with negative total_biaya (-5000);
-    // once hardened in Sprint 2 perbaikan, update this test to assert 400/500 rejection.
-    assert.equal(res.statusCode, 201);
-    assert.equal(res.body.total_biaya, -5000);
+    assert.equal(rNegQty.statusCode, 400);
+
+    const rNegBoth = createMockRes();
+    await pembelianController.createPembelian(
+      {
+        user: { id_pengguna: 4 },
+        body: { kategori: 'Swalayan', id_supplier: 1, items: [{ id_barang: 1, jumlah: 10, harga_satuan: -125000 }] },
+      },
+      rNegBoth
+    );
+    assert.equal(rNegBoth.statusCode, 400);
+
+    const rPastDue = createMockRes();
+    await pembelianController.createPembelian(
+      {
+        user: { id_pengguna: 4 },
+        body: {
+          kategori: 'Swalayan',
+          id_supplier: 1,
+          metode_pembayaran: 'Tempo',
+          jatuh_tempo: '2014-03-14',
+          items: [{ id_barang: 1, jumlah: 5, harga_satuan: 1000 }],
+        },
+      },
+      rPastDue
+    );
+    assert.equal(rPastDue.statusCode, 400);
   });
+});
+
+test('anggotaController & supplierController [Issue #32]: menolak saldo_voucher negatif, tag XSS, dan nomor telepon berlebih (400)', async () => {
+  await withStubbedDb(
+    { executeImpl: async () => [[{ nrp: '001', nama: 'Budi', saldo_voucher: 100000 }]] },
+    async () => {
+      const rNegSaldo = createMockRes();
+      await anggotaController.updateAnggota({ params: { nrp: '001' }, body: { saldo_voucher: -10000 } }, rNegSaldo);
+      assert.equal(rNegSaldo.statusCode, 400);
+
+      const rNegSimpanan = createMockRes();
+      await anggotaController.updateAnggota({ params: { nrp: '001' }, body: { simpanan: -5000 } }, rNegSimpanan);
+      assert.equal(rNegSimpanan.statusCode, 400);
+    }
+  );
+
+  const rXss = createMockRes();
+  await supplierController.createSupplier(
+    { body: { nama_supplier: "<script>alert('xss')</script>", kontak: '08123456' } },
+    rXss
+  );
+  assert.equal(rXss.statusCode, 400);
+
+  const rLongPhone = createMockRes();
+  await supplierController.createSupplier(
+    { body: { nama_supplier: 'PT Valid', kontak: '08123456789012345678901234567890' } },
+    rLongPhone
+  );
+  assert.equal(rLongPhone.statusCode, 400);
 });
 
 test('security.middleware [Issue #32]: strict CORS whitelist menolak origin arbitrer & memasang HTTP security headers', () => {
