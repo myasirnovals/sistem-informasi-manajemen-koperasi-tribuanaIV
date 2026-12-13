@@ -61,12 +61,10 @@ const getAllBarang = async (req, res) => {
       countQuery += ' AND stok_gudang > 0';
     }
 
-    if (tipe === 'swalayan') {
-      query += ' AND id_supplier IS NOT NULL';
-      countQuery += ' AND id_supplier IS NOT NULL';
-    } else if (tipe === 'grosir') {
-      query += ' AND id_supplier IS NULL';
-      countQuery += ' AND id_supplier IS NULL';
+    // Parameter `tipe` ('swalayan' / 'grosir') tidak lagi memfilter berdasarkan `id_supplier`
+    // agar seluruh barang aktif tetap tampil pada kedua sektor POS (DEF-02 / Issue #30).
+    if (tipe && !['swalayan', 'grosir'].includes(String(tipe).toLowerCase())) {
+      return res.status(400).json({ message: 'Parameter tipe barang harus swalayan atau grosir' });
     }
 
     query += ' ORDER BY id_barang DESC LIMIT ? OFFSET ?';

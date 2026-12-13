@@ -87,6 +87,36 @@ test('barangController [Positif & Negatif]: validasi nama wajib 400, duplikat ba
   });
 });
 
+test('barangController.getAllBarang [DEF-02 / Issue #30]: tipe=swalayan & grosir tidak memfilter id_supplier dan menolak tipe ilegal (400)', async () => {
+  const sampleBarang = [
+    { id_barang: 20, id_supplier: null, nama_barang: 'Garam Rukyah', stok_swalayan: 110, stok_grosir: 13 }
+  ];
+
+  for (const tipe of ['swalayan', 'grosir']) {
+    const seenSql = [];
+    await withStubbedDb(
+      {
+        executeImpl: async (sql) => {
+          seenSql.push(sql);
+          if (sql.includes('COUNT(*)')) return [[{ total: 1 }]];
+          return [sampleBarang];
+        }
+      },
+      async () => {
+        const res = createMockRes();
+        await barangController.getAllBarang({ query: { limit: '10000', tipe } }, res);
+        assert.equal(res.statusCode, 200);
+        assert.equal(res.body.data.length, 1);
+        assert.equal(seenSql.some((s) => /id_supplier\s+IS/i.test(s)), false);
+      }
+    );
+  }
+
+  const resBadTipe = createMockRes();
+  await barangController.getAllBarang({ query: { limit: '10', tipe: 'ilegal' } }, resBadTipe);
+  assert.equal(resBadTipe.statusCode, 400);
+});
+
 test('supplierController [Positif & Negatif]: validasi nama 400, create 201, update/delete 404', async () => {
   const resNoName = createMockRes();
   await supplierController.createSupplier({ body: {} }, resNoName);
