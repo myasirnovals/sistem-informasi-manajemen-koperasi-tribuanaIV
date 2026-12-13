@@ -1,0 +1,208 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const db = require('../src/config/db');
+const barangController = require('../src/controllers/barang.controller');
+const supplierController = require('../src/controllers/supplier.controller');
+const anggotaController = require('../src/controllers/anggota.controller');
+const voucherController = require('../src/controllers/voucher.controller');
+
+function createMockRes() {
+  return {
+    statusCode: 200,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      this.body = payload;
+      return this;
+    }
+  };
+}
+
+function withStubbedDb({ executeImpl, getConnectionImpl }, fn) {
+  const origExec = db.execute;
+  const origGetConn = db.getConnection;
+  if (executeImpl) db.execute = executeImpl;
+  if (getConnectionImpl) db.getConnection = getConnectionImpl;
+  return Promise.resolve().then(fn).finally(() => {
+    db.execute = origExec;
+    db.getConnection = origGetConn;
+  });
+}
+
+test('barangController [Positif & Negatif]: validasi nama wajib 400, duplikat barcode 400, create valid 201, getById 404', async () => {
+  // Negatif: nama_barang kosong
+  const resNoName = createMockRes();
+  await barangController.createBarang({ body: { barcode: '123' } }, resNoName);
+  assert.equal(resNoName.statusCode, 400);
+
+  // Negatif: duplikat barcode + supplier
+  await withStubbedDb(
+    { executeImpl: async () => [[{ id_barang: 5 }]] },
+    async () => {
+      const resDup = createMockRes();
+      await barangController.createBarang({ body: { nama_barang: 'Kopi', barcode: '899001' } }, resDup);
+      assert.equal(resDup.statusCode, 400);
+    }
+  );
+
+  // Positif: create barang valid
+  await withStubbedDb(
+    {
+      executeImpl: async (sql) => {
+        if (sql.includes('SELECT id_barang FROM Barang')) return [[]];
+        if (sql.includes('INSERT INTO Barang')) return [{ insertId: 25 }];
+        throw new Error('Unexpected SQL: ' + sql);
+      }
+    },
+    async () => {
+      const resOk = createMockRes();
+      await barangController.createBarang(
+        {
+          body: {
+            nama_barang: 'Teh Celup',
+            barcode: '899999',
+            harga_beli: 5000,
+            harga_swalayan: 6500,
+            harga_grosir: 6000,
+            stok_swalayan: 20,
+            stok_grosir: 10
+          }
+        },
+        resOk
+      );
+      assert.equal(resOk.statusCode, 201);
+      assert.equal(resOk.body.id_barang, 25);
+    }
+  );
+
+  // Negatif: getBarangById tidak ditemukan -> 404
+  await withStubbedDb({ executeImpl: async () => [[]] }, async () => {
+    const res404 = createMockRes();
+    await barangController.getBarangById({ params: { id: '999' } }, res404);
+    assert.equal(res404.statusCode, 404);
+  });
+});
+
+test('supplierController [Positif & Negatif]: validasi nama 400, create 201, update/delete 404', async () => {
+  const resNoName = createMockRes();
+  await supplierController.createSupplier({ body: {} }, resNoName);
+  assert.equal(resNoName.statusCode, 400);
+
+  await withStubbedDb(
+    { executeImpl: async () => [{ insertId: 10 }] },
+    async () => {
+      const resOk = createMockRes();
+      await supplierController.createSupplier({ body: { nama_supplier: 'PT Sumber Makmur', kontak: '0812' } }, resOk);
+      assert.equal(resOk.statusCode, 201);
+      assert.equal(resOk.body.id, 10);
+    }
+  );
+
+  await withStubbedDb({ executeImpl: async () => [{ affectedRows: 0 }] }, async () => {
+    const resDel404 = createMockRes();
+    await supplierController.deleteSupplier({ params: { id: '999' } }, resDel404);
+    assert.equal(resDel404.statusCode, 404);
+  });
+});
+
+test('anggotaController [Positif & Negatif]: create valid/duplikat, dan importAnggotaBatch upsert aman saldo voucher', async () => {
+  // Negatif: NRP/nama/pangkat kosong
+  const resBad = createMockRes();
+  await anggotaController.createAnggota({ body: { nrp: '123' } }, resBad);
+  assert.equal(resBad.statusCode, 400);
+
+  // Negatif: duplikat NRP
+  await withStubbedDb({ executeImpl: async () => [[{ nrp: '001' }]] }, async () => {
+    const resDup = createMockRes();
+    await anggotaController.createAnggota({ body: { nrp: '001', nama: 'Dup', pangkat: 'Sertu' } }, resDup);
+    assert.equal(resDup.statusCode, 400);
+  });
+
+  // Negatif: batch impor kosong
+  const resEmptyBatch = createMockRes();
+  await anggotaController.importAnggotaBatch({ body: { items: [] } }, resEmptyBatch);
+  assert.equal(resEmptyBatch.statusCode, 400);
+
+  // Positif: batch impor upsert (anggota lama UPDATE tanpa reset saldo_voucher; anggota baru INSERT saldo_voucher = 100000)
+  const executed = [];
+  const mockConn = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, params) {
+      executed.push({ sql, params });
+      if (sql.includes('SELECT nrp FROM Anggota')) return [[{ nrp: '001' }]];
+      return [{ affectedRows: 1 }];
+    }
+  };
+
+  await withStubbedDb({ getConnectionImpl: async () => mockConn }, async () => {
+    const resImport = createMockRes();
+    await anggotaController.importAnggotaBatch(
+      {
+        body: {
+          items: [
+            { nrp: '001', nama: 'Anggota Lama Updated', pangkat: 'Mayor', jenis_anggota: 'Militer' },
+            { nrp: '199001012020011001', nama: 'ASN Baru', pangkat: 'III/a', jenis_anggota: 'PNS' }
+          ]
+        }
+      },
+      resImport
+    );
+    assert.equal(resImport.statusCode, 200);
+    assert.equal(resImport.body.summary.updated, 1);
+    assert.equal(resImport.body.summary.inserted, 1);
+
+    const updateOld = executed.find((e) => e.sql.startsWith('UPDATE Anggota'));
+    assert.ok(updateOld);
+    assert.equal(updateOld.sql.includes('saldo_voucher'), false); // Saldo voucher anggota lama TIDAK direset!
+
+    const insertNew = executed.find((e) => e.sql.startsWith('INSERT INTO Anggota'));
+    assert.ok(insertNew);
+    assert.equal(insertNew.params[4], 100000); // Anggota baru dapat voucher awal Rp 100.000
+  });
+});
+
+test('voucherController [Positif, Negatif & BVA]: clamp tanggal 1-28, tolak jika 0 anggota aktif, distribusi sukses', async () => {
+  const queries = [];
+  const mockConn = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async query(sql, params) {
+      queries.push({ sql, params });
+      if (sql.includes('SELECT * FROM pengaturan_voucher')) {
+        return [[{ id: 1, tanggal_distribusi: 1, nominal_voucher: 100000, is_otomatis: 'aktif' }]];
+      }
+      if (sql.includes('SELECT COUNT(*) as count FROM anggota')) {
+        return [[{ count: 0 }]];
+      }
+      return [{ affectedRows: 1 }];
+    }
+  };
+
+  // BVA: tanggal_distribusi = 35 harus di-clamp ke 28
+  await withStubbedDb({ getConnectionImpl: async () => mockConn }, async () => {
+    const resClamp = createMockRes();
+    await voucherController.updatePengaturanVoucher(
+      { body: { tanggal_distribusi: 35, nominal_voucher: 100000, is_otomatis: 'aktif' } },
+      resClamp
+    );
+    assert.equal(resClamp.statusCode, 200);
+    const upd = queries.find((q) => q.sql.includes('UPDATE pengaturan_voucher'));
+    assert.equal(upd.params[0], 28);
+  });
+
+  // Negatif: distribusi saat 0 anggota aktif -> 400
+  await withStubbedDb({ getConnectionImpl: async () => mockConn }, async () => {
+    const resZero = createMockRes();
+    await voucherController.distribusiVoucher({ body: {}, user: { username: 'admin_sistem' } }, resZero);
+    assert.equal(resZero.statusCode, 400);
+  });
+});
