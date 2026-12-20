@@ -2,6 +2,12 @@
 import { ref, computed, onMounted } from 'vue';
 import api from '../services/api';
 import { useAuthStore } from '../stores/auth';
+import LaporanPrintModal from './LaporanPrintModal.vue';
+import {
+  formatTanggalIndo,
+  buildStokBarangWorkbook,
+  downloadWorkbook,
+} from '../utils/laporanExport';
 
 const authStore = useAuthStore();
 const user = computed(() => authStore.user);
@@ -295,6 +301,134 @@ const dataDitampilkan = computed(() => daftarBarang.value);
 const formatRupiah = (angka) => {
   return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(angka || 0);
 };
+
+// ==========================================
+// EXPORT EXCEL & CETAK PDF STOK BARANG (US-16)
+// ==========================================
+const isExportingStok = ref(false);
+const isPrintStokOpen = ref(false);
+const printStokConfig = ref({
+  title: '',
+  subtitle: '',
+  periode: '',
+  summaryCards: [],
+  columns: [],
+  rows: [],
+  totalRow: null,
+});
+
+const fetchAllBarangForExport = async () => {
+  const params = new URLSearchParams({
+    page: 1,
+    limit: 10000,
+    search: searchQuery.value,
+    kategori: kategoriTerpilih.value,
+    stok_menipis: filterStok.value === 'Stok Menipis',
+  });
+  const response = await api.get(`/barang?${params.toString()}`);
+  return Array.isArray(response.data?.data)
+    ? response.data.data
+    : (Array.isArray(response.data) ? response.data : []);
+};
+
+const getActiveStokFilterLabel = () => {
+  const parts = [];
+  if (filterStok.value && filterStok.value !== 'Semua Stok') parts.push(filterStok.value);
+  if (kategoriTerpilih.value && kategoriTerpilih.value !== 'Semua kategori') parts.push(`Golongan: ${kategoriTerpilih.value}`);
+  if (searchQuery.value.trim()) parts.push(`Cari: "${searchQuery.value.trim()}"`);
+  return parts.length > 0 ? parts.join(' · ') : 'Semua Barang Aktif';
+};
+
+const exportStokExcel = async () => {
+  try {
+    isExportingStok.value = true;
+    const allItems = await fetchAllBarangForExport();
+    downloadWorkbook(
+      buildStokBarangWorkbook({
+        items: allItems,
+        filterLabel: getActiveStokFilterLabel(),
+      })
+    );
+  } catch (error) {
+    console.error('Error exporting stok excel:', error);
+    tampilkanNotif('Gagal Export', error.response?.data?.message || 'Gagal mengekspor laporan stok ke Excel.');
+  } finally {
+    isExportingStok.value = false;
+  }
+};
+
+const bukaCetakStokPDF = async () => {
+  try {
+    isExportingStok.value = true;
+    const allItems = await fetchAllBarangForExport();
+    let totalGudang = 0;
+    let totalSwalayan = 0;
+    let totalGrosir = 0;
+    let totalNilaiAset = 0;
+
+    const rows = allItems.map((b, idx) => {
+      const g = Number(b.stok_gudang || 0);
+      const s = Number(b.stok_swalayan || 0);
+      const gr = Number(b.stok_grosir || 0);
+      const totalStok = g + s + gr;
+      const nilaiAset = totalStok * Number(b.harga_beli || 0);
+      totalGudang += g;
+      totalSwalayan += s;
+      totalGrosir += gr;
+      totalNilaiAset += nilaiAset;
+
+      return [
+        idx + 1,
+        b.barcode || '-',
+        b.nama_barang || '-',
+        b.golongan || '-',
+        formatRupiah(b.harga_beli),
+        g,
+        s,
+        gr,
+        totalStok,
+        formatRupiah(nilaiAset),
+      ];
+    });
+
+    printStokConfig.value = {
+      title: 'LAPORAN INVENTARIS & STOK BARANG KOPERASI',
+      subtitle: `Filter: ${getActiveStokFilterLabel()}`,
+      periode: `Per Tanggal ${formatTanggalIndo(new Date())}`,
+      summaryCards: [
+        { label: 'Total SKU Barang', value: `${allItems.length} Barang` },
+        { label: 'Stok Gudang / Swalayan', value: `${totalGudang} / ${totalSwalayan}`, sub: `Grosir: ${totalGrosir} unit` },
+        { label: 'Total Unit Stok', value: `${totalGudang + totalSwalayan + totalGrosir} Unit` },
+        { label: 'Estimasi Nilai Aset', value: formatRupiah(totalNilaiAset), sub: 'Berdasarkan harga beli' },
+      ],
+      columns: [
+        { label: 'No', align: 'center' },
+        { label: 'Barcode', align: 'left' },
+        { label: 'Nama Barang', align: 'left' },
+        { label: 'Golongan', align: 'left' },
+        { label: 'Harga Beli', align: 'right' },
+        { label: 'Gudang', align: 'center' },
+        { label: 'Swalayan', align: 'center' },
+        { label: 'Grosir', align: 'center' },
+        { label: 'Total', align: 'center' },
+        { label: 'Nilai Aset', align: 'right' },
+      ],
+      rows,
+      totalRow: [
+        '', '', `TOTAL (${allItems.length} Barang)`, '', '',
+        totalGudang, totalSwalayan, totalGrosir,
+        totalGudang + totalSwalayan + totalGrosir,
+        formatRupiah(totalNilaiAset),
+      ],
+    };
+    isPrintStokOpen.value = true;
+  } catch (error) {
+    console.error('Error preparing stok PDF:', error);
+    tampilkanNotif('Gagal Cetak', error.response?.data?.message || 'Gagal menyiapkan laporan stok untuk dicetak.');
+  } finally {
+    isExportingStok.value = false;
+  }
+};
 </script>
 
 <template>
@@ -307,10 +441,20 @@ const formatRupiah = (angka) => {
         <h1 class="text-2xl font-bold text-slate-800">Kelola Barang</h1>
         <p class="text-sm text-slate-500 mt-1">Data barang dengan harga eceran & grosir serta stok terpusat.</p>
       </div>
-      <button @click="bukaModalTambah" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-md shadow-sm transition-colors flex items-center gap-2">
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
-        Tambah Barang
-      </button>
+      <div class="flex flex-wrap gap-2 items-center">
+        <button @click="bukaCetakStokPDF" :disabled="isExportingStok" class="bg-slate-700 hover:bg-slate-800 text-white font-semibold py-2 px-3 rounded-md shadow-sm transition-colors flex items-center gap-1.5 text-sm disabled:opacity-50">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2V9a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+          Cetak PDF
+        </button>
+        <button @click="exportStokExcel" :disabled="isExportingStok" class="bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-3 rounded-md shadow-sm transition-colors flex items-center gap-1.5 text-sm disabled:opacity-50">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+          Export Excel
+        </button>
+        <button @click="bukaModalTambah" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-md shadow-sm transition-colors flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
+          Tambah Barang
+        </button>
+      </div>
     </header>
 
     <!-- Toolbar Pencarian & Filter -->
@@ -679,6 +823,19 @@ const formatRupiah = (angka) => {
 
       </div>
     </div>
+
+    <!-- MODAL PRATINJAU CETAK PDF STOK BARANG (US-16) -->
+    <LaporanPrintModal
+      :is-open="isPrintStokOpen"
+      :title="printStokConfig.title"
+      :subtitle="printStokConfig.subtitle"
+      :periode="printStokConfig.periode"
+      :summary-cards="printStokConfig.summaryCards"
+      :columns="printStokConfig.columns"
+      :rows="printStokConfig.rows"
+      :total-row="printStokConfig.totalRow"
+      @close="isPrintStokOpen = false"
+    />
 
     <!-- ========================================== -->
     <!-- MODAL NOTIFIKASI -->
