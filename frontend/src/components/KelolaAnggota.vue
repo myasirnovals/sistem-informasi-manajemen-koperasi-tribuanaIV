@@ -97,6 +97,8 @@ const exportExcelAll = async () => {
 
 // Fitur Cetak Detail Anggota Individu (Laporan Resmi / PDF)
 const isPrintModalOpen = ref(false);
+const isLoadingPrint = ref(false);
+const printData = ref(null);
 // Fitur Impor Excel Otomatis
 const isImporModalOpen = ref(false);
 const isImporting = ref(false);
@@ -414,8 +416,14 @@ const simpanAnggota = async () => {
     return;
   }
 
+  const saldoVoucherNum = Number(formAnggota.value.saldo_voucher ?? 0);
+  if (!Number.isFinite(saldoVoucherNum) || saldoVoucherNum < 0) {
+    tampilkanNotif('Gagal', 'Saldo voucher tidak boleh bernilai negatif.');
+    return;
+  }
+
   try {
-    const dataToSend = { ...formAnggota.value };
+    const dataToSend = { ...formAnggota.value, saldo_voucher: saldoVoucherNum };
 
     if (modalMode.value === 'tambah') {
       await api.post('/anggota', dataToSend);
@@ -591,7 +599,7 @@ const konfirmasiHapus = async () => {
           </div>
           <div v-if="modalMode === 'edit'">
             <label class="block text-sm font-semibold text-slate-700 mb-1">Saldo Voucher (Rp)</label>
-            <input type="number" v-model="formAnggota.saldo_voucher" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+            <input type="number" min="0" v-model.number="formAnggota.saldo_voucher" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
           </div>
         </div>
         <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-3">
@@ -641,7 +649,7 @@ const konfirmasiHapus = async () => {
         <div class="p-8 overflow-y-auto bg-white space-y-6 text-slate-800 font-mono" id="printable-receipt">
           <!-- Kop Laporan Resmi -->
           <div class="text-center border-b-2 border-slate-900 pb-3">
-            <h2 class="font-black text-lg text-slate-900 tracking-wider">LEMBAR DATA ANGGOTA - PROGRAM ANTIGRAVITY</h2>
+            <h2 class="font-black text-lg text-slate-900 tracking-wider">LEMBAR DATA ANGGOTA - KOPERASI TRIBUANA IV</h2>
             <p class="text-xs text-slate-600 font-bold mt-1">KOPERASI TRIBUANA IV</p>
             <p class="text-[11px] text-slate-500 mt-0.5">Tanggal Cetak: {{ new Date().toLocaleDateString('id-ID', { dateStyle: 'full' }) }}</p>
           </div>

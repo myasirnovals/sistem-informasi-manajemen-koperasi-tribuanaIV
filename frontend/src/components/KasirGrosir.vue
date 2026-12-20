@@ -78,6 +78,12 @@ const selectAnggota = (anggota) => {
   isAnggotaDropdownOpen.value = false;
 };
 
+const closeAnggotaDropdownDelayed = () => {
+  window.setTimeout(() => {
+    isAnggotaDropdownOpen.value = false;
+  }, 200);
+};
+
 watch(nrpAnggota, (newVal) => {
   if (selectedAnggotaObj.value && selectedAnggotaObj.value.nrp !== newVal) {
     selectedAnggotaObj.value = null;
@@ -465,7 +471,7 @@ const prosesTransaksi = async () => {
               <input 
                 type="text" v-model="nrpAnggota"
                 @focus="isAnggotaDropdownOpen = true"
-                @blur="setTimeout(() => isAnggotaDropdownOpen = false, 200)"
+                @blur="closeAnggotaDropdownDelayed"
                 class="w-full border border-slate-300 px-2.5 py-1.5 rounded text-sm text-slate-800 focus:outline-none focus:border-blue-600"
                 placeholder="Masukkan NRP / ID Anggota..."
               >

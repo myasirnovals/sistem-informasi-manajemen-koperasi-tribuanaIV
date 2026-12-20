@@ -141,6 +141,42 @@ const tutupModal = () => {
 };
 
 const simpanBarang = async () => {
+  if (!String(formBarang.value.nama_barang || '').trim()) {
+    tampilkanNotif('Peringatan', 'Nama barang wajib diisi.');
+    return;
+  }
+
+  const nonNegativeFields = [
+    ['harga_beli', 'Harga beli'],
+    ['harga_swalayan', 'Harga swalayan'],
+    ['harga_grosir', 'Harga grosir'],
+    ['stok_gudang', 'Stok gudang'],
+    ['stok_minimal', 'Batas stok minimal'],
+    ['stok_swalayan', 'Stok swalayan'],
+    ['stok_grosir', 'Stok grosir'],
+  ];
+  for (const [key, label] of nonNegativeFields) {
+    const rawVal = formBarang.value[key];
+    if (rawVal !== '' && rawVal !== null && rawVal !== undefined) {
+      const numVal = Number(rawVal);
+      if (!Number.isFinite(numVal) || numVal < 0) {
+        tampilkanNotif('Peringatan', `${label} tidak boleh bernilai negatif.`);
+        return;
+      }
+    }
+  }
+
+  for (const [key, label] of [['min_beli', 'Minimal pembelian'], ['isi_koli', 'Isi per koli']]) {
+    const rawVal = formBarang.value[key];
+    if (rawVal !== '' && rawVal !== null && rawVal !== undefined) {
+      const numVal = Number(rawVal);
+      if (!Number.isFinite(numVal) || numVal < 1) {
+        tampilkanNotif('Peringatan', `${label} minimal harus bernilai 1.`);
+        return;
+      }
+    }
+  }
+
   try {
     if (modalMode.value === 'tambah') {
       await api.post('/barang', formBarang.value);
@@ -474,18 +510,18 @@ const formatRupiah = (angka) => {
 
             <div>
               <label class="block text-sm font-semibold text-slate-700 mb-1">Harga Beli</label>
-              <input type="number" v-model="formBarang.harga_beli" placeholder="0" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+              <input type="number" min="0" v-model="formBarang.harga_beli" placeholder="0" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
             </div>
 
             <div>
               <label class="block text-sm font-semibold text-slate-700 mb-1">Stok Gudang Pusat (Fisik)</label>
-              <input type="number" v-model="formBarang.stok_gudang" :disabled="user?.nama_role !== 'Admin Sistem' && user?.nama_role !== 'Admin Gudang'" placeholder="0" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:cursor-not-allowed">
+              <input type="number" min="0" v-model="formBarang.stok_gudang" :disabled="user?.nama_role !== 'Admin Sistem' && user?.nama_role !== 'Admin Gudang'" placeholder="0" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:cursor-not-allowed">
               <span v-if="user?.nama_role !== 'Admin Sistem' && user?.nama_role !== 'Admin Gudang'" class="text-[10px] text-red-500 font-bold">Hanya Admin Gudang / Sistem yang dapat mengedit stok fisik gudang.</span>
             </div>
 
             <div>
               <label class="block text-sm font-semibold text-slate-700 mb-1">Batas Stok Minimal</label>
-              <input type="number" v-model="formBarang.stok_minimal" placeholder="Contoh: 10" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+              <input type="number" min="0" v-model="formBarang.stok_minimal" placeholder="Contoh: 10" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
             </div>
 
             <div class="border-t border-slate-200 md:col-span-2 pt-2 mt-2">
@@ -494,12 +530,12 @@ const formatRupiah = (angka) => {
 
             <div>
               <label class="block text-sm font-semibold text-slate-700 mb-1">Stok Swalayan</label>
-              <input type="number" v-model="formBarang.stok_swalayan" placeholder="0" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+              <input type="number" min="0" v-model="formBarang.stok_swalayan" placeholder="0" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
             </div>
 
             <div>
               <label class="block text-sm font-semibold text-slate-700 mb-1">Harga Swalayan</label>
-              <input type="number" v-model="formBarang.harga_swalayan" placeholder="0" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+              <input type="number" min="0" v-model="formBarang.harga_swalayan" placeholder="0" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
             </div>
 
             <div class="md:col-span-2">
@@ -513,22 +549,22 @@ const formatRupiah = (angka) => {
 
             <div>
               <label class="block text-sm font-semibold text-slate-700 mb-1">Stok Grosir</label>
-              <input type="number" v-model="formBarang.stok_grosir" placeholder="0" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+              <input type="number" min="0" v-model="formBarang.stok_grosir" placeholder="0" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
             </div>
 
             <div>
               <label class="block text-sm font-semibold text-slate-700 mb-1">Harga Grosir</label>
-              <input type="number" v-model="formBarang.harga_grosir" placeholder="0" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+              <input type="number" min="0" v-model="formBarang.harga_grosir" placeholder="0" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
             </div>
 
             <div>
               <label class="block text-sm font-semibold text-slate-700 mb-1">Minimal Pembelian</label>
-              <input type="number" v-model="formBarang.min_beli" placeholder="Contoh: 1, 5, 10" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+              <input type="number" min="1" v-model="formBarang.min_beli" placeholder="Contoh: 1, 5, 10" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
             </div>
 
             <div>
               <label class="block text-sm font-semibold text-slate-700 mb-1">Isi per Koli / Dus (Pcs)</label>
-              <input type="number" v-model="formBarang.isi_koli" placeholder="Contoh: 12, 24" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+              <input type="number" min="1" v-model="formBarang.isi_koli" placeholder="Contoh: 12, 24" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
             </div>
 
             <div class="md:col-span-2">
