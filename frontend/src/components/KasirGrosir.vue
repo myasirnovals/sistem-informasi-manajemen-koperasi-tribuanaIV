@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, watch } from 'vue';
 import api from '../services/api';
 import { useAuthStore } from '../stores/auth';
+import VoidItemModal from './VoidItemModal.vue';
 
 const authStore = useAuthStore();
 
@@ -201,9 +202,38 @@ const updateQtyManual = (index) => {
   sinkronisasiDiskon();
 };
 
+// State Modal Otorisasi Void Item (US-11)
+const isVoidModalOpen = ref(false);
+const voidTargetIndex = ref(null);
+const voidTargetItem = ref(null);
+
 const hapusItem = (index) => {
-  keranjang.value.splice(index, 1);
-  sinkronisasiDiskon();
+  const item = keranjang.value[index];
+  if (!item) return;
+  voidTargetIndex.value = index;
+  voidTargetItem.value = { ...item };
+  isVoidModalOpen.value = true;
+};
+
+const tutupVoidModal = () => {
+  isVoidModalOpen.value = false;
+  voidTargetIndex.value = null;
+  voidTargetItem.value = null;
+};
+
+const onVoidItemAuthorized = ({ response }) => {
+  const idx = voidTargetIndex.value;
+  const namaBarang = voidTargetItem.value?.nama || 'Item';
+  if (idx !== null && idx >= 0 && idx < keranjang.value.length) {
+    keranjang.value.splice(idx, 1);
+    sinkronisasiDiskon();
+  }
+  tutupVoidModal();
+  const otorisator = response?.data?.otorisator?.nama_pengguna || 'Supervisor';
+  tampilkanNotif(
+    'Void Berhasil',
+    `"${namaBarang}" berhasil dihapus dari faktur grosir atas otorisasi ${otorisator} dan dicatat ke log void.`
+  );
 };
 
 const hitungDariRupiah = () => {
@@ -434,12 +464,13 @@ const prosesTransaksi = async () => {
                 <td class="px-4 py-2 text-right">{{ formatRupiah(item.harga) }}</td>
                 <td class="px-4 py-2 text-right font-bold text-slate-800">{{ formatRupiah(item.subtotal) }}</td>
                 
-                <!-- HAPUS TOTAL -->
+                <!-- HAPUS / VOID ITEM (US-11) -->
                 <td class="px-3 py-2 text-center">
                   <button 
                     @click="hapusItem(index)" 
                     class="text-slate-400 hover:text-red-600 hover:bg-red-50 p-1.5 rounded transition-all focus:outline-none" 
-                    title="Hapus barang dari faktur"
+                    title="Void / Hapus barang dari faktur (Perlu PIN Supervisor)"
+                    aria-label="Void atau hapus barang"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -729,6 +760,15 @@ const prosesTransaksi = async () => {
         </div>
       </div>
     </div>
+
+    <!-- MODAL OTORISASI VOID ITEM (US-11) -->
+    <VoidItemModal
+      :is-open="isVoidModalOpen"
+      :item="voidTargetItem"
+      jenis-kasir="Grosir"
+      @close="tutupVoidModal"
+      @authorized="onVoidItemAuthorized"
+    />
 
     <!-- MODAL NOTIFIKASI -->
     <div v-if="isNotifModalOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
