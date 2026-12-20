@@ -219,3 +219,28 @@ exports.cekDistribusiOtomatisHarian = async () => {
     if (connection) connection.release();
   }
 };
+
+// GET /api/voucher/cron (Vercel Cron endpoint, protected by CRON_SECRET)
+exports.triggerAutoDistributionCron = async (req, res) => {
+  const configuredSecret = String(process.env.CRON_SECRET || '').trim();
+  const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+
+  if (configuredSecret || isProduction) {
+    const authHeader = String(req.headers['authorization'] || '');
+    if (!configuredSecret || authHeader !== `Bearer ${configuredSecret}`) {
+      return res.status(401).json({ message: 'Unauthorized cron invocation' });
+    }
+  }
+
+  try {
+    await exports.cekDistribusiOtomatisHarian();
+    return res.status(200).json({
+      status: 'ok',
+      message: 'Pemeriksaan distribusi voucher otomatis selesai dijalankan',
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error('[VOUCHER CRON ENDPOINT] Error:', error);
+    return res.status(500).json({ message: 'Gagal menjalankan pemeriksaan distribusi voucher otomatis' });
+  }
+};

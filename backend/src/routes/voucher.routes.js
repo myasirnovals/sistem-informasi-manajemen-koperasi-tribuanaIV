@@ -15,4 +15,7 @@ router.get('/riwayat', verifyToken, verifyAdmin, voucherController.getRiwayatDis
 // POST eksekusi distribusi voucher
 router.post('/distribusi', verifyToken, verifyAdmin, voucherController.distribusiVoucher);
 
+// GET trigger cron otomatis (Vercel Cron)
+router.get('/cron', voucherController.triggerAutoDistributionCron);
+
 module.exports = router;

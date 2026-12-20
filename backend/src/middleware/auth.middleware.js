@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const db = require('../config/db');
+const { getJwtSecret } = require('../config/env');
 
 const verifyToken = (req, res, next) => {
   // Prioritize token from cookie, fallback to Authorization header for flexibility
@@ -16,7 +17,15 @@ const verifyToken = (req, res, next) => {
     return res.status(401).json({ message: 'Token tidak ditemukan. Silakan login kembali.' });
   }
 
-  jwt.verify(token, process.env.JWT_SECRET || 'supersecretjwtkey_koperasi', (err, decoded) => {
+  let jwtSecret;
+  try {
+    jwtSecret = getJwtSecret();
+  } catch (error) {
+    console.error('JWT configuration error:', error.message);
+    return res.status(500).json({ message: 'Konfigurasi autentikasi server belum lengkap.' });
+  }
+
+  jwt.verify(token, jwtSecret, (err, decoded) => {
     if (err) {
       return res.status(401).json({ message: 'Akses ditolak, token tidak valid atau kadaluarsa.' });
     }
