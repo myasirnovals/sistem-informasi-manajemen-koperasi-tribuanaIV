@@ -615,12 +615,12 @@ onMounted(() => {
   <main class="flex-1 flex flex-col h-full overflow-hidden bg-white w-full">
     
     <!-- Header -->
-    <header class="px-8 py-6 border-b border-slate-200 flex justify-between items-center flex-shrink-0 bg-white">
+    <header class="px-4 sm:px-8 py-4 sm:py-6 border-b border-slate-200 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4 flex-shrink-0 bg-white">
       <div>
-        <h1 class="text-2xl font-bold text-slate-800">Akuntansi & Laporan</h1>
+        <h1 class="text-xl sm:text-2xl font-bold text-slate-800">Akuntansi & Laporan</h1>
         <p class="text-sm text-slate-500 mt-1">Laporan Lengkap Penjualan, Pembelian, Rekapitulasi dan Kalkulasi SHU Anggota.</p>
       </div>
-      <div class="flex bg-slate-100 p-1 rounded-lg">
+      <div class="flex flex-wrap bg-slate-100 p-1 rounded-lg gap-1 w-full xl:w-auto">
         <button 
           @click="activeTab = 'Laporan Harian'" 
           :class="activeTab === 'Laporan Harian' ? 'bg-white shadow-sm font-bold text-slate-800' : 'text-slate-500 hover:text-slate-700'"
@@ -666,16 +666,16 @@ onMounted(() => {
       </div>
     </header>
 
-    <div class="flex-1 overflow-auto bg-slate-50 p-8 flex flex-col gap-6">
+    <div class="flex-1 overflow-auto bg-slate-50 p-4 sm:p-8 flex flex-col gap-6">
       
       <!-- ==============================================
            TAB: LAPORAN HARIAN
            ============================================== -->
       <div v-if="activeTab === 'Laporan Harian'" class="flex-1 flex flex-col gap-6">
         <!-- Filter Bar -->
-        <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex justify-between items-end flex-shrink-0">
-          <div class="flex gap-4 items-end">
-            <div class="w-48">
+        <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex flex-wrap justify-between items-end gap-4 flex-shrink-0">
+          <div class="flex flex-wrap gap-3 sm:gap-4 items-end">
+            <div class="w-full sm:w-48">
               <label class="block text-xs font-semibold text-slate-600 mb-1">Pilih Tanggal</label>
               <input type="date" v-model="tanggalFilter" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 text-sm">
             </div>
@@ -690,17 +690,17 @@ onMounted(() => {
         </div>
         
         <!-- Summary Penjualan Harian -->
-        <div class="grid grid-cols-2 gap-6">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div class="bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl p-5 text-white shadow-sm flex flex-col gap-3">
             <h3 class="text-blue-100 text-sm font-bold uppercase tracking-wider flex items-center gap-2">
               <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
               Penjualan (Pemasukan)
             </h3>
-            <div class="flex justify-between items-end border-b border-blue-400/50 pb-3">
+            <div class="flex flex-wrap justify-between items-end gap-2 border-b border-blue-400/50 pb-3">
               <span class="text-blue-100 text-sm">Total Omzet Hari Ini</span>
-              <span class="text-3xl font-bold">{{ formatRupiah(harianData.ringkasan.penjualan?.total_omzet) }}</span>
+              <span class="text-2xl sm:text-3xl font-bold">{{ formatRupiah(harianData.ringkasan.penjualan?.total_omzet) }}</span>
             </div>
-            <div class="grid grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <p class="text-blue-200 text-[11px] uppercase">Tunai (Fisik Laci Kasir)</p>
                 <p class="text-lg font-bold">{{ formatRupiah(harianData.ringkasan.penjualan?.total_cash) }}</p>
@@ -717,11 +717,11 @@ onMounted(() => {
               <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
               Pembelian (Pengeluaran)
             </h3>
-            <div class="flex justify-between items-end border-b border-slate-600/50 pb-3">
+            <div class="flex flex-wrap justify-between items-end gap-2 border-b border-slate-600/50 pb-3">
               <span class="text-slate-300 text-sm">Total Pengeluaran Hari Ini</span>
-              <span class="text-3xl font-bold">{{ formatRupiah(harianData.ringkasan.pembelian?.total_pengeluaran) }}</span>
+              <span class="text-2xl sm:text-3xl font-bold">{{ formatRupiah(harianData.ringkasan.pembelian?.total_pengeluaran) }}</span>
             </div>
-            <div class="grid grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <p class="text-slate-400 text-[11px] uppercase">Pembelian Tunai</p>
                 <p class="text-lg font-bold">{{ formatRupiah(harianData.ringkasan.pembelian?.total_beli_cash) }}</p>
@@ -735,7 +735,7 @@ onMounted(() => {
         </div>
 
         <!-- Grafik Penjualan Harian -->
-        <div class="grid grid-cols-2 gap-6">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div class="bg-white border border-slate-200 rounded-lg shadow-sm p-4 flex flex-col items-center justify-center">
             <h3 class="font-bold text-slate-700 mb-4 text-center">Proporsi Sektor Penjualan</h3>
             <div class="w-56 h-56 relative flex items-center justify-center">
@@ -812,7 +812,7 @@ onMounted(() => {
            TAB: LAPORAN BULANAN
            ============================================== -->
       <div v-if="activeTab === 'Laporan Bulanan'" class="flex-1 flex flex-col gap-6">
-        <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex justify-between items-end flex-shrink-0">
+        <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex flex-wrap justify-between items-end gap-4 flex-shrink-0">
           <div class="flex gap-4 items-end flex-wrap">
             <div class="w-40">
               <label class="block text-xs font-semibold text-slate-600 mb-1">Dari Tanggal</label>
@@ -894,7 +894,7 @@ onMounted(() => {
            TAB: LAPORAN TAHUNAN
            ============================================== -->
       <div v-if="activeTab === 'Laporan Tahunan'" class="flex-1 flex flex-col gap-6">
-        <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex justify-between items-end flex-shrink-0">
+        <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex flex-wrap justify-between items-end gap-4 flex-shrink-0">
           <div class="flex gap-4 items-end flex-wrap">
             <div class="w-40">
               <label class="block text-xs font-semibold text-slate-600 mb-1">Dari Tanggal</label>

@@ -65,15 +65,15 @@ onMounted(() => {
   <main class="flex-1 flex flex-col h-full w-full bg-slate-50 overflow-y-auto">
     
     <!-- Header -->
-    <header class="px-8 py-6">
-      <h1 class="text-2xl font-bold text-slate-800">Selamat datang, {{ userName }}</h1>
+    <header class="px-4 sm:px-8 py-5 sm:py-6">
+      <h1 class="text-xl sm:text-2xl font-bold text-slate-800">Selamat datang, {{ userName }}</h1>
       <p class="text-sm text-slate-500 mt-1">Ringkasan penjualan dan operasional hari ini.</p>
     </header>
 
-    <div class="px-8 pb-8 flex flex-col gap-6">
+    <div class="px-4 sm:px-8 pb-8 flex flex-col gap-6">
       
-      <!-- Baris 1: Kartu Ringkasan (4 Kolom) -->
-      <div class="grid grid-cols-4 gap-6">
+      <!-- Baris 1: Kartu Ringkasan (Responsif 1 -> 2 -> 4 Kolom) -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-6">
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
           <div class="flex justify-between items-start mb-2">
             <span class="text-sm font-medium text-slate-500">Omzet Swalayan (Hari Ini)</span>
@@ -111,11 +111,11 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- Baris 2: Grafik & Peringatan Stok (3 Kolom) -->
-      <div class="grid grid-cols-3 gap-6 items-start">
+      <!-- Baris 2: Grafik & Peringatan Stok (Responsif 1 -> 3 Kolom) -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         
-        <!-- Grafik Batang (2 Kolom) -->
-        <div class="col-span-2 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+        <!-- Grafik Batang (2 Kolom pada Desktop) -->
+        <div class="lg:col-span-2 bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
           <h3 class="text-base font-bold text-slate-800 mb-1">Omzet per Sektor (7 hari terakhir)</h3>
           <div class="flex gap-4 items-center mb-6 text-xs font-medium">
             <div class="flex items-center gap-1.5 text-slate-500"><div class="w-2.5 h-2.5 rounded-full bg-blue-500"></div>Swalayan</div>
@@ -135,8 +135,8 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- Peringatan Stok (1 Kolom) -->
-        <div class="col-span-1 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+        <!-- Peringatan Stok (1 Kolom pada Desktop) -->
+        <div class="lg:col-span-1 bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
           <div class="flex items-center gap-2 mb-4">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />

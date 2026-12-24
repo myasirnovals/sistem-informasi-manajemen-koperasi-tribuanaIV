@@ -47,6 +47,20 @@ const selectSupplier = (s) => {
 const searchBarangText = ref('');
 const isBarangDropdownOpen = ref(false);
 
+const todayDate = new Date().toISOString().split('T')[0];
+
+const closeSupplierDropdownDelayed = () => {
+  window.setTimeout(() => {
+    isSupplierDropdownOpen.value = false;
+  }, 200);
+};
+
+const closeBarangDropdownDelayed = () => {
+  window.setTimeout(() => {
+    isBarangDropdownOpen.value = false;
+  }, 200);
+};
+
 
 
 const selectBarangPO = (b) => {
@@ -199,6 +213,10 @@ const simpanLengkapiData = async () => {
     tampilkanNotif('Gagal', 'Satuan Grosir harus diisi karena ini PO Grosir!');
     return;
   }
+  if (Number(formLengkapiData.value.harga_swalayan ?? 0) < 0 || Number(formLengkapiData.value.harga_grosir ?? 0) < 0) {
+    tampilkanNotif('Gagal', 'Harga jual tidak boleh bernilai negatif.');
+    return;
+  }
 
   try {
     isSubmittingLengkapi.value = true;
@@ -221,6 +239,14 @@ const formBarangBaru = ref({
 
 const isSubmittingBarang = ref(false);
 const simpanBarangBaru = async () => {
+  if (!String(formBarangBaru.value.nama_barang || '').trim()) {
+    tampilkanNotif('Peringatan', 'Nama barang wajib diisi.');
+    return;
+  }
+  if (Number(formBarangBaru.value.harga_beli ?? 0) < 0) {
+    tampilkanNotif('Peringatan', 'Harga beli tidak boleh bernilai negatif.');
+    return;
+  }
   try {
     isSubmittingBarang.value = true;
     const response = await api.post('/barang', formBarangBaru.value);
@@ -265,6 +291,11 @@ const bukaBayarHutang = (hutang) => {
 };
 
 const simpanBayarHutang = async () => {
+  const nominalNum = Number(formBayarHutang.value.nominal_bayar);
+  if (!Number.isFinite(nominalNum) || nominalNum <= 0) {
+    tampilkanNotif('Peringatan', 'Nominal pembayaran harus lebih dari 0.');
+    return;
+  }
   try {
     await api.post(`/hutang/${hutangTerpilih.value.id_hutang}/bayar`, formBayarHutang.value);
     tampilkanNotif('Berhasil', 'Pembayaran hutang berhasil dicatat.');
@@ -393,6 +424,17 @@ const tambahItemPO = () => {
     tampilkanNotif('Peringatan', 'Silakan pilih barang terlebih dahulu.');
     return;
   }
+
+  const qtyNum = parseInt(jumlahBarang.value, 10);
+  const hargaNum = Number(hargaSatuan.value);
+  if (!Number.isInteger(qtyNum) || qtyNum <= 0) {
+    tampilkanNotif('Peringatan', 'Jumlah barang PO harus berupa angka bulat minimal 1.');
+    return;
+  }
+  if (!Number.isFinite(hargaNum) || hargaNum < 0) {
+    tampilkanNotif('Peringatan', 'Harga satuan beli tidak boleh bernilai negatif.');
+    return;
+  }
   
   const brg = daftarBarang.value.find(b => b.id_barang === barangPilihan.value);
   if (!brg) return;
@@ -400,14 +442,14 @@ const tambahItemPO = () => {
   // Cek apakah sudah ada di list
   const existing = formPO.value.items.find(i => i.id_barang === brg.id_barang);
   if (existing) {
-    existing.jumlah += parseInt(jumlahBarang.value);
-    existing.harga_satuan = hargaSatuan.value; // update harga
+    existing.jumlah += qtyNum;
+    existing.harga_satuan = hargaNum; // update harga
   } else {
     formPO.value.items.push({
       id_barang: brg.id_barang,
       nama_barang: brg.nama_barang,
-      jumlah: parseInt(jumlahBarang.value),
-      harga_satuan: hargaSatuan.value
+      jumlah: qtyNum,
+      harga_satuan: hargaNum
     });
   }
   
@@ -448,8 +490,22 @@ const simpanPOBaru = async () => {
     return;
   }
   
-  if (formPO.value.metode_pembayaran === 'Kontrabon' && !formPO.value.jatuh_tempo) {
-    tampilkanNotif('Peringatan', 'Tanggal jatuh tempo harus diisi untuk pembayaran Kontrabon.');
+  if (formPO.value.metode_pembayaran === 'Kontrabon') {
+    if (!formPO.value.jatuh_tempo) {
+      tampilkanNotif('Peringatan', 'Tanggal jatuh tempo harus diisi untuk pembayaran Kontrabon.');
+      return;
+    }
+    if (formPO.value.jatuh_tempo < todayDate) {
+      tampilkanNotif('Peringatan', 'Tanggal jatuh tempo tidak boleh di masa lampau.');
+      return;
+    }
+  }
+
+  const invalidItem = formPO.value.items.find(
+    (item) => !Number.isInteger(Number(item.jumlah)) || Number(item.jumlah) <= 0 || Number(item.harga_satuan) < 0
+  );
+  if (invalidItem) {
+    tampilkanNotif('Peringatan', 'Semua item PO wajib memiliki jumlah > 0 dan harga satuan >= 0.');
     return;
   }
 
@@ -683,7 +739,7 @@ const formatDate = (dateString) => {
                     type="text" 
                     v-model="searchSupplierText" 
                     @focus="isSupplierDropdownOpen = true"
-                    @blur="setTimeout(() => isSupplierDropdownOpen = false, 200)"
+                    @blur="closeSupplierDropdownDelayed"
                     placeholder="Ketik untuk mencari supplier..."
                     class="w-full border border-slate-300 px-3 py-2.5 rounded-md focus:outline-none focus:border-blue-600 bg-white text-sm"
                   >
@@ -717,7 +773,7 @@ const formatDate = (dateString) => {
               </div>
               <div class="lg:col-span-2" v-if="formPO.metode_pembayaran === 'Kontrabon'">
                 <label class="block text-sm font-semibold text-slate-700 mb-1">Tanggal Jatuh Tempo</label>
-                <input type="date" v-model="formPO.jatuh_tempo" class="w-full border border-slate-300 px-3 py-2.5 rounded-md focus:outline-none focus:border-blue-600 bg-white text-sm" />
+                <input type="date" :min="todayDate" v-model="formPO.jatuh_tempo" class="w-full border border-slate-300 px-3 py-2.5 rounded-md focus:outline-none focus:border-blue-600 bg-white text-sm" />
               </div>
             </div>
 
@@ -740,7 +796,7 @@ const formatDate = (dateString) => {
                       type="text" 
                       v-model="searchBarangText" 
                       @focus="isBarangDropdownOpen = true"
-                      @blur="setTimeout(() => isBarangDropdownOpen = false, 200)"
+                      @blur="closeBarangDropdownDelayed"
                       placeholder="Ketik nama atau barcode barang..."
                       class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 bg-white text-sm"
                     >
@@ -1054,11 +1110,11 @@ const formatDate = (dateString) => {
           <div class="grid grid-cols-2 gap-4">
             <div>
               <label class="block text-sm font-semibold text-slate-700 mb-1">Harga Swalayan <span class="text-red-500">*</span></label>
-              <input type="number" v-model="formLengkapiData.harga_swalayan" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 text-sm">
+              <input type="number" min="0" v-model="formLengkapiData.harga_swalayan" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 text-sm">
             </div>
             <div>
               <label class="block text-sm font-semibold text-slate-700 mb-1">Harga Grosir (Opsional)</label>
-              <input type="number" v-model="formLengkapiData.harga_grosir" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 text-sm">
+              <input type="number" min="0" v-model="formLengkapiData.harga_grosir" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 text-sm">
             </div>
           </div>
           <div class="grid grid-cols-2 gap-4">
@@ -1099,7 +1155,7 @@ const formatDate = (dateString) => {
           </div>
           <div>
             <label class="block text-sm font-semibold text-slate-700 mb-1">Harga Beli</label>
-            <input type="number" v-model="formBarangBaru.harga_beli" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 text-sm">
+            <input type="number" min="0" v-model="formBarangBaru.harga_beli" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 text-sm">
           </div>
         </div>
 

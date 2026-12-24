@@ -139,9 +139,12 @@ const prosesLogin = async () => {
           
           <!-- Input Nama Pengguna -->
           <div class="mb-6">
-            <label class="block text-sm font-semibold mb-2">Nama Pengguna</label>
+            <label for="login-username" class="block text-sm font-semibold mb-2">Nama Pengguna</label>
             <input 
+              id="login-username"
+              name="username"
               type="text" 
+              autocomplete="username"
               v-model="namaPengguna"
               class="w-full border border-slate-300 p-3 rounded text-sm focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-colors"
               placeholder="Masukkan nama pengguna"
@@ -151,9 +154,12 @@ const prosesLogin = async () => {
 
           <!-- Input Kata Sandi -->
           <div class="mb-10">
-            <label class="block text-sm font-semibold mb-2">Kata Sandi</label>
+            <label for="login-password" class="block text-sm font-semibold mb-2">Kata Sandi</label>
             <input 
+              id="login-password"
+              name="password"
               type="password" 
+              autocomplete="current-password"
               v-model="kataSandi"
               class="w-full border border-slate-300 p-3 rounded text-sm focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-colors"
               placeholder="••••••••"

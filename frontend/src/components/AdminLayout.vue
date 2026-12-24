@@ -12,6 +12,15 @@ const user = computed(() => authStore.user);
 const userRole = computed(() => authStore.userRole);
 
 const deniedPathNotice = ref('');
+const isSidebarOpen = ref(false);
+
+watch(
+  () => route.path,
+  () => {
+    isSidebarOpen.value = false;
+  }
+);
+
 watch(
   () => route.query.denied,
   (deniedPath) => {
@@ -35,24 +44,47 @@ const prosesLogout = async () => {
 
 <template>
   <div class="flex h-screen w-full bg-slate-50 font-sans text-slate-800 overflow-hidden">
+
+    <!-- Backdrop Mobile/Tablet Drawer -->
+    <div
+      v-if="isSidebarOpen"
+      @click="isSidebarOpen = false"
+      class="fixed inset-0 bg-slate-900/50 z-30 lg:hidden"
+      aria-hidden="true"
+    ></div>
     
-    <aside class="w-64 bg-white border-r border-slate-200 flex flex-col justify-between flex-shrink-0 z-20">
-      <div>
+    <aside
+      class="fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 flex flex-col justify-between flex-shrink-0 transform transition-transform duration-200 ease-in-out lg:static lg:translate-x-0"
+      :class="isSidebarOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full'"
+    >
+      <div class="flex-1 flex flex-col min-h-0">
         <!-- Logo Koperasi -->
-        <div class="p-5 flex items-center gap-3 border-b border-slate-200">
-          <div class="bg-blue-600 text-white p-2 rounded-md">
+        <div class="p-5 flex items-center justify-between gap-3 border-b border-slate-200 flex-shrink-0">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="bg-blue-600 text-white p-2 rounded-md flex-shrink-0">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <h2 class="text-sm font-bold leading-tight text-slate-800 truncate">Koperasi Tribuana IV</h2>
+              <p class="text-xs text-slate-500 m-0">Swalayan & Grosir</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            @click="isSidebarOpen = false"
+            aria-label="Tutup menu navigasi"
+            class="lg:hidden p-1.5 rounded-md text-slate-500 hover:text-slate-700 hover:bg-slate-100"
+          >
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
             </svg>
-          </div>
-          <div>
-            <h2 class="text-sm font-bold leading-tight text-slate-800">Koperasi Tribuana IV</h2>
-            <p class="text-xs text-slate-500 m-0">Swalayan & Grosir</p>
-          </div>
+          </button>
         </div>
 
         <!-- Daftar Menu Dinamis Menggunakan router-link -->
-        <nav class="p-3 flex flex-col gap-1">
+        <nav class="p-3 flex flex-col gap-1 overflow-y-auto flex-1">
           
           <router-link v-if="canSee('/')" to="/" 
             class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
@@ -147,8 +179,29 @@ const prosesLogout = async () => {
       </div>
     </aside>
 
-    <div class="flex-1 flex flex-col h-full overflow-hidden bg-white relative">
-      <div v-if="deniedPathNotice" class="bg-amber-50 border-b border-amber-200 px-6 py-2.5 flex justify-between items-center text-xs text-amber-800 flex-shrink-0">
+    <div class="flex-1 min-w-0 flex flex-col h-full overflow-hidden bg-white relative">
+      <!-- Top Bar Mobile & Tablet (< 1024px) -->
+      <div class="lg:hidden flex items-center justify-between gap-3 px-4 py-3 bg-white border-b border-slate-200 flex-shrink-0 print:hidden">
+        <button
+          type="button"
+          data-testid="sidebar-toggle"
+          @click="isSidebarOpen = !isSidebarOpen"
+          aria-label="Buka menu navigasi"
+          class="p-2 -ml-1 rounded-md text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <span class="text-sm font-bold text-slate-800 truncate">Koperasi Tribuana IV</span>
+        </div>
+        <span v-if="user" class="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full truncate max-w-[140px]">
+          {{ user.nama_role || user.username }}
+        </span>
+      </div>
+
+      <div v-if="deniedPathNotice" class="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 flex justify-between items-center text-xs text-amber-800 flex-shrink-0">
         <span>{{ deniedPathNotice }}</span>
         <button @click="deniedPathNotice = ''" class="font-bold hover:underline ml-4">Tutup</button>
       </div>

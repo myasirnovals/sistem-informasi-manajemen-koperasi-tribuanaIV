@@ -78,6 +78,12 @@ const selectAnggota = (anggota) => {
   isAnggotaDropdownOpen.value = false;
 };
 
+const closeAnggotaDropdownDelayed = () => {
+  window.setTimeout(() => {
+    isAnggotaDropdownOpen.value = false;
+  }, 200);
+};
+
 watch(nrpAnggota, (newVal) => {
   if (selectedAnggotaObj.value && selectedAnggotaObj.value.nrp !== newVal) {
     selectedAnggotaObj.value = null;
@@ -343,19 +349,19 @@ const prosesTransaksi = async () => {
 
 <template>
   <!-- PERHATIKAN: Komponen langsung dimulai dengan <main>, tanpa Sidebar -->
-  <main class="flex-1 flex flex-col h-full w-full bg-slate-50 overflow-hidden">
+  <main class="flex-1 flex flex-col h-full w-full bg-slate-50 overflow-y-auto lg:overflow-hidden">
     
     <!-- Header -->
-    <header class="px-6 py-4 bg-white border-b border-slate-200 flex-shrink-0">
-      <h1 class="text-xl font-bold text-slate-800">Kasir Grosir</h1>
-      <p class="text-sm text-slate-500">Kasir penjualan partai. Ketik nama barang pada kolom pencarian di bawah.</p>
+    <header class="px-4 sm:px-6 py-3.5 sm:py-4 bg-white border-b border-slate-200 flex-shrink-0">
+      <h1 class="text-lg sm:text-xl font-bold text-slate-800">Kasir Grosir</h1>
+      <p class="text-xs sm:text-sm text-slate-500">Kasir penjualan partai. Ketik nama barang pada kolom pencarian di bawah.</p>
     </header>
 
     <!-- Area Transaksi -->
-    <div class="flex-1 flex p-5 gap-5 overflow-hidden">
+    <div class="flex-1 flex flex-col lg:flex-row p-3 sm:p-5 gap-4 sm:gap-5 lg:overflow-hidden">
       
       <!-- Kiri: Tabel Barang & Pencarian -->
-      <div class="flex-1 flex flex-col h-full border border-slate-300 bg-white rounded-lg shadow-sm overflow-hidden relative">
+      <div class="flex-1 min-w-0 flex flex-col min-h-[340px] lg:h-full border border-slate-300 bg-white rounded-lg shadow-sm overflow-hidden relative">
         
         <div class="relative w-full z-20">
           <div class="p-3 border-b border-slate-200 bg-slate-50 flex items-center gap-3">
@@ -453,7 +459,7 @@ const prosesTransaksi = async () => {
       </div>
 
       <!-- Kanan: Panel Faktur/Pembayaran -->
-      <div class="w-[380px] flex flex-col h-full bg-white border border-slate-300 rounded-lg shadow-sm p-3.5 justify-between overflow-hidden">
+      <div class="w-full lg:w-[360px] xl:w-[380px] flex-shrink-0 flex flex-col lg:h-full bg-white border border-slate-300 rounded-lg shadow-sm p-3.5 justify-between lg:overflow-hidden">
         
         <div class="flex-1 overflow-y-auto pr-1.5 space-y-2">
           <h3 class="text-base font-bold text-slate-800 border-b border-slate-200 pb-1 sticky top-0 bg-white z-10">Faktur Grosir</h3>
@@ -465,7 +471,7 @@ const prosesTransaksi = async () => {
               <input 
                 type="text" v-model="nrpAnggota"
                 @focus="isAnggotaDropdownOpen = true"
-                @blur="setTimeout(() => isAnggotaDropdownOpen = false, 200)"
+                @blur="closeAnggotaDropdownDelayed"
                 class="w-full border border-slate-300 px-2.5 py-1.5 rounded text-sm text-slate-800 focus:outline-none focus:border-blue-600"
                 placeholder="Masukkan NRP / ID Anggota..."
               >
