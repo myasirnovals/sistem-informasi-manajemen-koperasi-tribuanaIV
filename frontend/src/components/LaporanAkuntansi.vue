@@ -14,8 +14,21 @@ import {
   ArcElement
 } from 'chart.js';
 import { Bar, Line, Doughnut } from 'vue-chartjs';
-import * as XLSX from 'xlsx';
 import RekonsiliasiKas from './RekonsiliasiKas.vue';
+import LaporanPrintModal from './LaporanPrintModal.vue';
+import {
+  NAMA_BULAN,
+  formatDateDDMMYYYY,
+  formatWaktuRingkas,
+  normalizeBulananReport,
+  normalizeTahunanReport,
+  buildHarianWorkbook,
+  buildBulananWorkbook,
+  buildTahunanWorkbook,
+  buildSHUWorkbook,
+  buildRiwayatBelanjaWorkbook,
+  downloadWorkbook,
+} from '../utils/laporanExport';
 
 ChartJS.register(
   Title,
@@ -47,10 +60,11 @@ const formatDate = (dateString) => {
   return new Date(dateString).toLocaleDateString('id-ID', options);
 };
 
-const months = [
-  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-];
+const months = NAMA_BULAN;
+const currentYear = new Date().getFullYear();
+const yearOptions = Array.from(
+  new Set([2024, 2025, 2026, 2027, currentYear - 1, currentYear, currentYear + 1])
+).sort((a, b) => a - b);
 
 // ------------------------------------
 // STATE LAPORAN HARIAN
@@ -115,6 +129,27 @@ const submitVoid = async () => {
   }
 };
 
+// Riwayat Audit Void (US-11)
+const isVoidLogModalOpen = ref(false);
+const isLoadingVoidLogs = ref(false);
+const voidLogs = ref([]);
+const voidLogsError = ref('');
+
+const bukaModalVoidLogs = async () => {
+  isVoidLogModalOpen.value = true;
+  isLoadingVoidLogs.value = true;
+  voidLogsError.value = '';
+  try {
+    const res = await api.get('/transaksi/void-log');
+    voidLogs.value = Array.isArray(res.data) ? res.data : [];
+  } catch (error) {
+    console.error('Error fetching void logs:', error);
+    voidLogsError.value = error.response?.data?.message || 'Gagal memuat log audit void.';
+  } finally {
+    isLoadingVoidLogs.value = false;
+  }
+};
+
 // Computed Charts - Harian
 const doughnutOptions = { responsive: true, maintainAspectRatio: false };
 const harianJenisChartData = computed(() => {
@@ -143,19 +178,37 @@ const harianMetodeChartData = computed(() => {
 });
 
 // ------------------------------------
-// STATE LAPORAN BULANAN
+// STATE LAPORAN BULANAN (US-14)
 // ------------------------------------
 const now = new Date();
-const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-const startDateBulanan = ref(formatLocalIsoDate(firstDayOfMonth));
-const endDateBulanan = ref(formatLocalIsoDate(now));
+const selectedBulan = ref(now.getMonth() + 1);
+const selectedTahunBulanan = ref(now.getFullYear());
+const bulananFilterMode = ref('month'); // 'month' | 'range'
+const startDateBulanan = ref(formatLocalIsoDate(new Date(now.getFullYear(), now.getMonth(), 1)));
+const endDateBulanan = ref(formatLocalIsoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0)));
 const isLoadingBulanan = ref(false);
-const bulananData = ref({ penjualan: [], pembelian: [] });
+const bulananData = ref({ periode: null, ringkasan: null, tren_harian: [], penjualan: [], pembelian: [] });
 
-const fetchLaporanBulanan = async () => {
+const syncMonthRange = (bulan, tahun) => {
+  const b = Number(bulan);
+  const t = Number(tahun);
+  const lastDay = new Date(t, b, 0).getDate();
+  startDateBulanan.value = `${t}-${pad2(b)}-01`;
+  endDateBulanan.value = `${t}-${pad2(b)}-${pad2(lastDay)}`;
+};
+
+const fetchLaporanBulanan = async (mode = null) => {
+  if (mode) bulananFilterMode.value = mode;
   isLoadingBulanan.value = true;
   try {
-    const res = await api.get(`/laporan/bulanan?startDate=${startDateBulanan.value}&endDate=${endDateBulanan.value}`);
+    let url;
+    if (bulananFilterMode.value === 'range') {
+      url = `/laporan/bulanan?startDate=${startDateBulanan.value}&endDate=${endDateBulanan.value}`;
+    } else {
+      syncMonthRange(selectedBulan.value, selectedTahunBulanan.value);
+      url = `/laporan/bulanan?bulan=${selectedBulan.value}&tahun=${selectedTahunBulanan.value}`;
+    }
+    const res = await api.get(url);
     bulananData.value = res.data;
   } catch (err) {
     console.error('Error fetching bulanan:', err);
@@ -165,91 +218,108 @@ const fetchLaporanBulanan = async () => {
 };
 
 const setPresetBulanan = (preset) => {
-  const end = new Date();
-  let start = new Date();
-  
+  const today = new Date();
   if (preset === 'Bulan Ini') {
-    start = new Date(end.getFullYear(), end.getMonth(), 1);
+    selectedBulan.value = today.getMonth() + 1;
+    selectedTahunBulanan.value = today.getFullYear();
+    bulananFilterMode.value = 'month';
+    fetchLaporanBulanan('month');
   } else if (preset === '30 Hari') {
-    start.setDate(end.getDate() - 30);
+    const start = new Date(today);
+    start.setDate(today.getDate() - 29);
+    startDateBulanan.value = formatLocalIsoDate(start);
+    endDateBulanan.value = formatLocalIsoDate(today);
+    bulananFilterMode.value = 'range';
+    fetchLaporanBulanan('range');
   }
-  
-  startDateBulanan.value = formatLocalIsoDate(start);
-  endDateBulanan.value = formatLocalIsoDate(end);
-  fetchLaporanBulanan();
 };
 
-// Combine data for daily rows
-const rekapHarianBulanan = computed(() => {
-  const rekap = [];
-  const [sy, sm, sd] = startDateBulanan.value.split('-').map(Number);
-  const [ey, em, ed] = endDateBulanan.value.split('-').map(Number);
-  let current = new Date(sy, sm - 1, sd);
-  const end = new Date(ey, em - 1, ed);
-  
-  while (current <= end) {
-    const dateStr = formatLocalIsoDate(current);
-    const jual = bulananData.value.penjualan.find(p => p.tanggal === dateStr) || {};
-    const beli = bulananData.value.pembelian.find(p => p.tanggal === dateStr) || {};
-    
-    rekap.push({
-      tanggal: dateStr,
-      omzet: parseFloat(jual.total_omzet || 0),
-      cash_in: parseFloat(jual.total_cash || 0),
-      kredit_in: parseFloat(jual.total_kredit || 0),
-      pengeluaran: parseFloat(beli.total_pengeluaran || 0),
-      cash_out: parseFloat(beli.total_beli_cash || 0),
-      kredit_out: parseFloat(beli.total_beli_kredit || 0)
-    });
-    
-    current.setDate(current.getDate() + 1);
+const normalizedBulanan = computed(() =>
+  normalizeBulananReport(bulananData.value, {
+    bulan: selectedBulan.value,
+    tahun: selectedTahunBulanan.value,
+    startDate: startDateBulanan.value,
+    endDate: endDateBulanan.value,
+  })
+);
+
+const rekapHarianBulanan = computed(() => normalizedBulanan.value.rows);
+const ringkasanBulanan = computed(() => normalizedBulanan.value.ringkasan);
+
+const labelPeriodeBulanan = computed(() => {
+  if (bulananFilterMode.value === 'range') {
+    return `${formatDateDDMMYYYY(startDateBulanan.value)} s.d. ${formatDateDDMMYYYY(endDateBulanan.value)}`;
   }
-  return rekap;
+  const namaBln = months[Number(selectedBulan.value) - 1] || '';
+  return `${namaBln} ${selectedTahunBulanan.value}`;
 });
 
-// Computed Charts - Bulanan
+// Computed Charts - Bulanan (Tren Omzet, Margin Laba & Pengeluaran Tanggal 1-31)
 const lineOptions = { responsive: true, maintainAspectRatio: false };
 const bulananChartData = computed(() => {
-  const labels = rekapHarianBulanan.value.map(item => item.tanggal.split('-')[2]);
-  const omzetData = rekapHarianBulanan.value.map(item => item.omzet);
-  const pengeluaranData = rekapHarianBulanan.value.map(item => item.pengeluaran);
+  const labels = rekapHarianBulanan.value.map((item) =>
+    bulananFilterMode.value === 'range'
+      ? `${item.tanggal.slice(8, 10)}/${item.tanggal.slice(5, 7)}`
+      : String(item.hari || item.tanggal.slice(8, 10))
+  );
+  const omzetData = rekapHarianBulanan.value.map((item) => item.omzet);
+  const marginData = rekapHarianBulanan.value.map((item) => item.margin_laba);
+  const pengeluaranData = rekapHarianBulanan.value.map((item) => item.pengeluaran);
 
   return {
     labels,
     datasets: [
       {
         label: 'Omzet Penjualan',
-        backgroundColor: 'rgba(59, 130, 246, 0.2)',
+        backgroundColor: 'rgba(59, 130, 246, 0.18)',
         borderColor: '#3b82f6',
         tension: 0.3,
         fill: true,
         data: omzetData
       },
       {
-        label: 'Pengeluaran Pembelian',
-        backgroundColor: 'rgba(239, 68, 68, 0.2)',
-        borderColor: '#ef4444',
+        label: 'Margin Laba',
+        backgroundColor: 'rgba(16, 185, 129, 0.16)',
+        borderColor: '#10b981',
         tension: 0.3,
         fill: true,
+        data: marginData
+      },
+      {
+        label: 'Pengeluaran Pembelian',
+        backgroundColor: 'rgba(239, 68, 68, 0.15)',
+        borderColor: '#ef4444',
+        tension: 0.3,
+        fill: false,
         data: pengeluaranData
       }
     ]
-  }
+  };
 });
 
 // ------------------------------------
-// STATE LAPORAN TAHUNAN
+// STATE LAPORAN TAHUNAN (US-14)
 // ------------------------------------
-const firstDayOfYear = new Date(now.getFullYear(), 0, 1);
-const startDateTahunan = ref(formatLocalIsoDate(firstDayOfYear));
-const endDateTahunan = ref(formatLocalIsoDate(now));
+const selectedTahunTahunan = ref(now.getFullYear());
+const tahunanFilterMode = ref('year'); // 'year' | 'range'
+const startDateTahunan = ref(`${now.getFullYear()}-01-01`);
+const endDateTahunan = ref(`${now.getFullYear()}-12-31`);
 const isLoadingTahunan = ref(false);
-const tahunanData = ref({ penjualan: [], pembelian: [] });
+const tahunanData = ref({ periode: null, ringkasan: null, tren_bulanan: [], penjualan: [], pembelian: [] });
 
-const fetchLaporanTahunan = async () => {
+const fetchLaporanTahunan = async (mode = null) => {
+  if (mode) tahunanFilterMode.value = mode;
   isLoadingTahunan.value = true;
   try {
-    const res = await api.get(`/laporan/tahunan?startDate=${startDateTahunan.value}&endDate=${endDateTahunan.value}`);
+    let url;
+    if (tahunanFilterMode.value === 'range') {
+      url = `/laporan/tahunan?startDate=${startDateTahunan.value}&endDate=${endDateTahunan.value}`;
+    } else {
+      startDateTahunan.value = `${selectedTahunTahunan.value}-01-01`;
+      endDateTahunan.value = `${selectedTahunTahunan.value}-12-31`;
+      url = `/laporan/tahunan?tahun=${selectedTahunTahunan.value}`;
+    }
+    const res = await api.get(url);
     tahunanData.value = res.data;
   } catch (err) {
     console.error('Error fetching tahunan:', err);
@@ -259,51 +329,46 @@ const fetchLaporanTahunan = async () => {
 };
 
 const setPresetTahunan = (preset) => {
-  const end = new Date();
-  let start = new Date();
-  
+  const today = new Date();
   if (preset === 'Tahun Ini') {
-    start = new Date(end.getFullYear(), 0, 1);
+    selectedTahunTahunan.value = today.getFullYear();
+    tahunanFilterMode.value = 'year';
+    fetchLaporanTahunan('year');
   } else if (preset === '365 Hari') {
-    start.setDate(end.getDate() - 365);
+    const start = new Date(today);
+    start.setDate(today.getDate() - 365);
+    startDateTahunan.value = formatLocalIsoDate(start);
+    endDateTahunan.value = formatLocalIsoDate(today);
+    tahunanFilterMode.value = 'range';
+    fetchLaporanTahunan('range');
   }
-  
-  startDateTahunan.value = formatLocalIsoDate(start);
-  endDateTahunan.value = formatLocalIsoDate(end);
-  fetchLaporanTahunan();
 };
 
-const rekapBulananTahunan = computed(() => {
-  const rekap = [];
-  const [sy, sm] = startDateTahunan.value.split('-').map(Number);
-  const [ey, em] = endDateTahunan.value.split('-').map(Number);
-  let current = new Date(sy, sm - 1, 1);
-  const end = new Date(ey, em - 1, 1);
-  
-  while (current <= end) {
-    const monthStr = `${current.getFullYear()}-${pad2(current.getMonth() + 1)}`;
-    const jual = tahunanData.value.penjualan.find(p => p.bulan === monthStr) || {};
-    const beli = tahunanData.value.pembelian.find(p => p.bulan === monthStr) || {};
-    
-    rekap.push({
-      bulan_nama: months[current.getMonth()] + ' ' + current.getFullYear(),
-      bulan_key: monthStr,
-      omzet: parseFloat(jual.total_omzet || 0),
-      keuntungan: parseFloat(jual.total_keuntungan || 0),
-      pengeluaran: parseFloat(beli.total_pengeluaran || 0)
-    });
-    
-    current.setMonth(current.getMonth() + 1);
+const normalizedTahunan = computed(() =>
+  normalizeTahunanReport(tahunanData.value, {
+    tahun: selectedTahunTahunan.value,
+    startDate: startDateTahunan.value,
+    endDate: endDateTahunan.value,
+  })
+);
+
+const rekapBulananTahunan = computed(() => normalizedTahunan.value.rows);
+const ringkasanTahunan = computed(() => normalizedTahunan.value.ringkasan);
+
+const labelPeriodeTahunan = computed(() => {
+  if (tahunanFilterMode.value === 'range') {
+    return `${formatDateDDMMYYYY(startDateTahunan.value)} s.d. ${formatDateDDMMYYYY(endDateTahunan.value)}`;
   }
-  return rekap;
+  return `Tahun ${selectedTahunTahunan.value}`;
 });
 
 // Computed Charts - Tahunan
 const barOptions = { responsive: true, maintainAspectRatio: false };
 const tahunanChartData = computed(() => {
-  const labels = rekapBulananTahunan.value.map(item => item.bulan_nama.substring(0,3));
-  const omzetData = rekapBulananTahunan.value.map(item => item.omzet);
-  const pengeluaranData = rekapBulananTahunan.value.map(item => item.pengeluaran);
+  const labels = rekapBulananTahunan.value.map((item) => item.bulan_singkat || item.bulan_nama.substring(0, 3));
+  const omzetData = rekapBulananTahunan.value.map((item) => item.omzet);
+  const marginData = rekapBulananTahunan.value.map((item) => item.margin_laba);
+  const pengeluaranData = rekapBulananTahunan.value.map((item) => item.pengeluaran);
 
   return {
     labels,
@@ -314,12 +379,17 @@ const tahunanChartData = computed(() => {
         data: omzetData
       },
       {
+        label: 'Margin Laba',
+        backgroundColor: '#10b981',
+        data: marginData
+      },
+      {
         label: 'Pengeluaran Gudang',
         backgroundColor: '#ef4444',
         data: pengeluaranData
       }
     ]
-  }
+  };
 });
 
 // ------------------------------------
@@ -480,123 +550,292 @@ const bukaDetailBelanjaNRP = async (nrp, tahunOverride = null) => {
 
 
 // ------------------------------------
-// EXPORT TO EXCEL
+// EXPORT TO EXCEL & PRINT PDF RESMI (US-16)
 // ------------------------------------
 const exportToExcel = (jenis) => {
-  if (jenis === 'Bulanan') {
-    const ws = XLSX.utils.aoa_to_sheet([
-      ['PRIMKOP KARTIKA TRIBUANA IV'],
-      ['UNIT SWALAYAN'],
-      [],
-      ['', '', 'Laporan Harian Unit Swalayan'],
-      ['', '', `Periode : ${startDateBulanan.value} s.d ${endDateBulanan.value}`],
-      [],
-      ['No', 'Tanggal', 'Jual Cash', 'Jual Kredit', 'Beli Cash', 'Beli Kredit', 'Retur Beli']
-    ]);
-
-    let rowIndex = 8;
-    let totalJualCash = 0;
-    let totalJualKredit = 0;
-    let totalBeliCash = 0;
-    let totalBeliKredit = 0;
-    let totalRetur = 0;
-
-    rekapHarianBulanan.value.forEach((item, index) => {
-      // Format tanggal ke DD-MM-YYYY
-      const parts = item.tanggal.split('-');
-      const formattedDate = `${parts[2]}-${parts[1]}-${parts[0]}`;
-
-      XLSX.utils.sheet_add_aoa(ws, [[
-        index + 1,
-        formattedDate,
-        item.cash_in,
-        item.kredit_in,
-        item.cash_out,
-        item.kredit_out,
-        0
-      ]], { origin: `A${rowIndex}` });
-      
-      totalJualCash += item.cash_in;
-      totalJualKredit += item.kredit_in;
-      totalBeliCash += item.cash_out;
-      totalBeliKredit += item.kredit_out;
-      
-      rowIndex++;
-    });
-
-    // Jumlah
-    XLSX.utils.sheet_add_aoa(ws, [[
-      '', 'Jumlah', totalJualCash, totalJualKredit, totalBeliCash, totalBeliKredit, totalRetur
-    ]], { origin: `A${rowIndex}` });
-    
-    rowIndex += 3;
-    
-    // TTD
-    const today = new Date();
-    const tglTTD = `Batujajar, ${today.getDate()} ${months[today.getMonth()]} ${today.getFullYear()}`;
-    
-    XLSX.utils.sheet_add_aoa(ws, [[
-      '', 'Mengetahui', '', '', '', tglTTD
-    ]], { origin: `A${rowIndex}` });
-    
-    rowIndex++;
-    XLSX.utils.sheet_add_aoa(ws, [[
-      '', 'Primer Koperasi Kartika Tribuana IV', '', '', '', 'Urusan Usaha'
-    ]], { origin: `A${rowIndex}` });
-    
-    rowIndex++;
-    XLSX.utils.sheet_add_aoa(ws, [[
-      '', 'Ketua'
-    ]], { origin: `A${rowIndex}` });
-    
-    rowIndex += 4;
-    XLSX.utils.sheet_add_aoa(ws, [[
-      '', '___________________________', '', '', '', '___________________________'
-    ]], { origin: `A${rowIndex}` });
-
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Laporan_Harian');
-    XLSX.writeFile(wb, `Laporan_Harian_Swalayan_${startDateBulanan.value}_sd_${endDateBulanan.value}.xlsx`);
+  if (jenis === 'Harian') {
+    downloadWorkbook(
+      buildHarianWorkbook({
+        tanggal: tanggalFilter.value,
+        harianData: harianData.value,
+      })
+    );
+  } else if (jenis === 'Bulanan') {
+    const fileSlug =
+      bulananFilterMode.value === 'range'
+        ? `${startDateBulanan.value}_sd_${endDateBulanan.value}`
+        : `${months[Number(selectedBulan.value) - 1] || selectedBulan.value}_${selectedTahunBulanan.value}`;
+    downloadWorkbook(
+      buildBulananWorkbook({
+        periodeLabel: labelPeriodeBulanan.value,
+        fileSlug,
+        ringkasan: ringkasanBulanan.value,
+        rows: rekapHarianBulanan.value,
+      })
+    );
+  } else if (jenis === 'Tahunan') {
+    const fileSlug =
+      tahunanFilterMode.value === 'range'
+        ? `${startDateTahunan.value}_sd_${endDateTahunan.value}`
+        : `${selectedTahunTahunan.value}`;
+    downloadWorkbook(
+      buildTahunanWorkbook({
+        periodeLabel: labelPeriodeTahunan.value,
+        fileSlug,
+        ringkasan: ringkasanTahunan.value,
+        rows: rekapBulananTahunan.value,
+      })
+    );
   } else if (jenis === 'SHU') {
-    const rows = filteredSimulasiAnggota.value.map((a, idx) => ({
-      No: idx + 1,
-      NRP: a.nrp,
-      Nama: a.nama,
-      Pangkat: a.pangkat,
-      Jenis: a.jenis_anggota,
-      Simpanan: a.simpanan,
-      Belanja_Total: a.belanja,
-      Jasa_Simpanan: Math.round(a.shu_simpanan || 0),
-      Jasa_Belanja: Math.round(a.shu_belanja || 0),
-      Jasa_Bagi_Rata: Math.round(a.shu_bagirata || 0),
-      Total_SHU: Math.round(a.total_diterima || 0),
-      Persentase_SHU: a.persentase_shu
-    }));
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Kalkulasi_SHU');
-    XLSX.writeFile(wb, `Kalkulasi_SHU_Anggota_${tahunSHU.value || 'Semua'}.xlsx`);
+    downloadWorkbook(
+      buildSHUWorkbook({
+        tahun: tahunSHU.value,
+        params: {
+          totalSHU: totalSHU.value,
+          porsiSimpanan: porsiSimpanan.value,
+          porsiBelanja: porsiBelanja.value,
+          porsiBagiRata: porsiBagiRata.value,
+        },
+        rows: filteredSimulasiAnggota.value,
+      })
+    );
   } else if (jenis === 'RiwayatBelanja') {
-    const rows = filteredRiwayatBelanja.value.map((a, idx) => ({
-      No: idx + 1,
-      NRP: a.nrp,
-      Nama: a.nama,
-      Pangkat: a.pangkat,
-      Jenis: a.jenis_anggota,
-      Simpanan: a.simpanan,
-      Belanja_Swalayan: a.belanja_swalayan,
-      Belanja_Grosir: a.belanja_grosir,
-      Total_Belanja: a.total_belanja,
-      Voucher_Terpakai: a.total_voucher_terpakai,
-      Jumlah_Transaksi: a.jumlah_transaksi
-    }));
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Riwayat_Belanja_NRP');
-    XLSX.writeFile(wb, `Riwayat_Belanja_Anggota_${filterTahunBelanja.value || 'Semua'}.xlsx`);
-  } else {
-    alert(`Fungsi "Export to Excel" untuk Laporan ${jenis} sedang dalam tahap pengembangan.`);
+    downloadWorkbook(
+      buildRiwayatBelanjaWorkbook({
+        tahun: filterTahunBelanja.value,
+        rows: filteredRiwayatBelanja.value,
+      })
+    );
   }
+};
+
+// State Modal Pratinjau Cetak PDF Resmi
+const isPrintReportOpen = ref(false);
+const printReportConfig = ref({
+  title: '',
+  subtitle: '',
+  periode: '',
+  summaryCards: [],
+  columns: [],
+  rows: [],
+  totalRow: null,
+});
+
+const bukaCetakPDF = (jenis) => {
+  if (jenis === 'Harian') {
+    const jual = harianData.value.ringkasan?.penjualan || {};
+    const beli = harianData.value.ringkasan?.pembelian || {};
+    const list = harianData.value.rincian_transaksi || [];
+    const totalVoucher = list.reduce((s, t) => s + Number(t.dibayar_voucher || 0), 0);
+    const totalBayar = list.reduce((s, t) => s + Number(t.total_bayar || 0), 0);
+
+    printReportConfig.value = {
+      title: 'LAPORAN PENJUALAN & PEMBELIAN HARIAN',
+      subtitle: 'Rekapitulasi Transaksi Kasir & Pembelian Gudang',
+      periode: formatDateDDMMYYYY(tanggalFilter.value),
+      summaryCards: [
+        { label: 'Total Omzet Harian', value: formatRupiah(jual.total_omzet), sub: `${list.length} transaksi` },
+        { label: 'Tunai / Uang Laci', value: formatRupiah(jual.uang_seharusnya_di_laci ?? jual.total_cash), sub: `Voucher: ${formatRupiah(jual.total_voucher)}` },
+        { label: 'Non-Tunai / Kredit', value: formatRupiah(jual.total_kredit), sub: `Swalayan: ${formatRupiah(jual.total_swalayan)}` },
+        { label: 'Pengeluaran Gudang', value: formatRupiah(beli.total_pengeluaran), sub: `Tempo: ${formatRupiah(beli.total_beli_kredit)}` },
+      ],
+      columns: [
+        { label: 'No', align: 'center' },
+        { label: 'Nota', align: 'left' },
+        { label: 'Waktu', align: 'left' },
+        { label: 'Unit & Metode', align: 'left' },
+        { label: 'Anggota', align: 'left' },
+        { label: 'Kasir', align: 'left' },
+        { label: 'Voucher', align: 'right' },
+        { label: 'Total Bayar', align: 'right' },
+        { label: 'Status', align: 'center' },
+      ],
+      rows: list.map((t, idx) => [
+        idx + 1,
+        `#TRX-${t.id_transaksi}`,
+        formatWaktuRingkas(t.waktu_transaksi),
+        `${t.jenis_transaksi || '-'} (${t.metode_pembayaran || 'Cash'})`,
+        t.nama_anggota || 'Non-Anggota',
+        t.nama_kasir || '-',
+        formatRupiah(t.dibayar_voucher),
+        formatRupiah(t.total_bayar),
+        Number(t.total_bayar || 0) === 0 ? 'Void' : 'Berhasil',
+      ]),
+      totalRow: ['', 'TOTAL', '', '', '', `${list.length} Transaksi`, formatRupiah(totalVoucher), formatRupiah(totalBayar), ''],
+    };
+  } else if (jenis === 'Bulanan') {
+    const r = ringkasanBulanan.value;
+    printReportConfig.value = {
+      title: 'LAPORAN REKAPITULASI PENJUALAN & MARGIN LABA BULANAN',
+      subtitle: 'Rekapitulasi Harian Tanggal 1 s.d. Akhir Bulan',
+      periode: labelPeriodeBulanan.value,
+      summaryCards: [
+        { label: 'Total Omzet Bulanan', value: formatRupiah(r.total_omzet), sub: `${r.total_transaksi} transaksi` },
+        { label: 'Total Margin Laba', value: formatRupiah(r.total_margin_laba), sub: `Margin ${r.persentase_margin}%` },
+        { label: 'Pengeluaran Gudang', value: formatRupiah(r.total_pengeluaran), sub: `Tunai: ${formatRupiah(r.total_beli_cash)}` },
+        { label: 'Arus Kas Bersih', value: formatRupiah(r.laba_bersih_arus_kas), sub: `Grosir: ${formatRupiah(r.total_grosir)}` },
+      ],
+      columns: [
+        { label: 'Tanggal', align: 'left' },
+        { label: 'Trx', align: 'center' },
+        { label: 'Omzet Total', align: 'right' },
+        { label: 'Margin Laba', align: 'right' },
+        { label: '% Margin', align: 'right' },
+        { label: 'Jual Cash', align: 'right' },
+        { label: 'Jual Kredit', align: 'right' },
+        { label: 'Pengeluaran', align: 'right' },
+      ],
+      rows: rekapHarianBulanan.value.map((item) => [
+        formatDateDDMMYYYY(item.tanggal),
+        item.jumlah_transaksi,
+        formatRupiah(item.omzet),
+        formatRupiah(item.margin_laba),
+        `${item.persentase_margin}%`,
+        formatRupiah(item.cash_in),
+        formatRupiah(item.kredit_in),
+        formatRupiah(item.pengeluaran),
+      ]),
+      totalRow: [
+        'TOTAL',
+        r.total_transaksi,
+        formatRupiah(r.total_omzet),
+        formatRupiah(r.total_margin_laba),
+        `${r.persentase_margin}%`,
+        formatRupiah(r.total_cash),
+        formatRupiah(r.total_kredit),
+        formatRupiah(r.total_pengeluaran),
+      ],
+    };
+  } else if (jenis === 'Tahunan') {
+    const r = ringkasanTahunan.value;
+    printReportConfig.value = {
+      title: 'LAPORAN REKAPITULASI PENJUALAN & MARGIN LABA TAHUNAN',
+      subtitle: 'Evaluasi Kinerja Unit Swalayan & Grosir per Bulan',
+      periode: labelPeriodeTahunan.value,
+      summaryCards: [
+        { label: 'Total Omzet Tahunan', value: formatRupiah(r.total_omzet), sub: `${r.total_transaksi} transaksi` },
+        { label: 'Total Margin Laba', value: formatRupiah(r.total_margin_laba), sub: `Margin ${r.persentase_margin}%` },
+        { label: 'Pengeluaran Gudang', value: formatRupiah(r.total_pengeluaran), sub: `Swalayan: ${formatRupiah(r.total_swalayan)}` },
+        { label: 'Arus Kas Bersih', value: formatRupiah(r.laba_bersih_arus_kas), sub: `Grosir: ${formatRupiah(r.total_grosir)}` },
+      ],
+      columns: [
+        { label: 'Bulan', align: 'left' },
+        { label: 'Trx', align: 'center' },
+        { label: 'Swalayan', align: 'right' },
+        { label: 'Grosir', align: 'right' },
+        { label: 'Total Omzet', align: 'right' },
+        { label: 'Margin Laba', align: 'right' },
+        { label: '% Margin', align: 'right' },
+        { label: 'Pengeluaran', align: 'right' },
+      ],
+      rows: rekapBulananTahunan.value.map((item) => [
+        item.bulan_nama,
+        item.jumlah_transaksi,
+        formatRupiah(item.swalayan),
+        formatRupiah(item.grosir),
+        formatRupiah(item.omzet),
+        formatRupiah(item.margin_laba),
+        `${item.persentase_margin}%`,
+        formatRupiah(item.pengeluaran),
+      ]),
+      totalRow: [
+        'TOTAL TAHUNAN',
+        r.total_transaksi,
+        formatRupiah(r.total_swalayan),
+        formatRupiah(r.total_grosir),
+        formatRupiah(r.total_omzet),
+        formatRupiah(r.total_margin_laba),
+        `${r.persentase_margin}%`,
+        formatRupiah(r.total_pengeluaran),
+      ],
+    };
+  } else if (jenis === 'SHU') {
+    const list = filteredSimulasiAnggota.value;
+    const sum = (key) => list.reduce((acc, a) => acc + Number(a[key] || 0), 0);
+    printReportConfig.value = {
+      title: 'LAPORAN PEMBAGIAN SISA HASIL USAHA (SHU) ANGGOTA',
+      subtitle: `Bobot Simpanan ${porsiSimpanan.value}% · Belanja ${porsiBelanja.value}% · Bagi Rata ${porsiBagiRata.value}%`,
+      periode: tahunSHU.value ? `Tahun Buku ${tahunSHU.value}` : 'Semua Periode',
+      summaryCards: [
+        { label: 'Total Alokasi SHU', value: formatRupiah(totalSHU.value) },
+        { label: 'Total Simpanan', value: formatRupiah(sum('simpanan')) },
+        { label: 'Total Belanja', value: formatRupiah(sum('belanja')) },
+        { label: 'SHU Dibagikan', value: formatRupiah(sum('total_diterima')), sub: `${list.length} anggota` },
+      ],
+      columns: [
+        { label: 'No', align: 'center' },
+        { label: 'NRP', align: 'left' },
+        { label: 'Nama Anggota', align: 'left' },
+        { label: 'Simpanan', align: 'right' },
+        { label: 'Belanja', align: 'right' },
+        { label: 'Jasa Simpanan', align: 'right' },
+        { label: 'Jasa Belanja', align: 'right' },
+        { label: 'Bagi Rata', align: 'right' },
+        { label: 'Total SHU', align: 'right' },
+      ],
+      rows: list.map((a, idx) => [
+        idx + 1,
+        a.nrp,
+        `${a.nama} (${a.pangkat})`,
+        formatRupiah(a.simpanan),
+        formatRupiah(a.belanja),
+        formatRupiah(a.shu_simpanan),
+        formatRupiah(a.shu_belanja),
+        formatRupiah(a.shu_bagirata),
+        formatRupiah(a.total_diterima),
+      ]),
+      totalRow: [
+        '', 'TOTAL', `${list.length} Anggota`,
+        formatRupiah(sum('simpanan')), formatRupiah(sum('belanja')),
+        formatRupiah(sum('shu_simpanan')), formatRupiah(sum('shu_belanja')),
+        formatRupiah(sum('shu_bagirata')), formatRupiah(sum('total_diterima')),
+      ],
+    };
+  } else if (jenis === 'RiwayatBelanja') {
+    const list = filteredRiwayatBelanja.value;
+    const sum = (key) => list.reduce((acc, a) => acc + Number(a[key] || 0), 0);
+    printReportConfig.value = {
+      title: 'LAPORAN RIWAYAT BELANJA ANGGOTA (PER NRP)',
+      subtitle: `Filter Jenis: ${filterJenisBelanja.value}`,
+      periode: filterTahunBelanja.value ? `Tahun ${filterTahunBelanja.value}` : 'Semua Periode',
+      summaryCards: [
+        { label: 'Anggota Tercatat', value: `${list.length} Org` },
+        { label: 'Total Simpanan', value: formatRupiah(sum('simpanan')) },
+        { label: 'Total Belanja', value: formatRupiah(sum('total_belanja')) },
+        { label: 'Voucher Terpakai', value: formatRupiah(sum('total_voucher_terpakai')) },
+      ],
+      columns: [
+        { label: 'No', align: 'center' },
+        { label: 'NRP', align: 'left' },
+        { label: 'Nama Anggota', align: 'left' },
+        { label: 'Jenis', align: 'center' },
+        { label: 'Swalayan', align: 'right' },
+        { label: 'Grosir', align: 'right' },
+        { label: 'Total Belanja', align: 'right' },
+        { label: 'Voucher', align: 'right' },
+        { label: 'Trx', align: 'center' },
+      ],
+      rows: list.map((a, idx) => [
+        idx + 1,
+        a.nrp,
+        a.nama,
+        a.jenis_anggota,
+        formatRupiah(a.belanja_swalayan),
+        formatRupiah(a.belanja_grosir),
+        formatRupiah(a.total_belanja),
+        formatRupiah(a.total_voucher_terpakai),
+        a.jumlah_transaksi,
+      ]),
+      totalRow: [
+        '', 'TOTAL', `${list.length} Anggota`, '',
+        formatRupiah(sum('belanja_swalayan')), formatRupiah(sum('belanja_grosir')),
+        formatRupiah(sum('total_belanja')), formatRupiah(sum('total_voucher_terpakai')),
+        sum('jumlah_transaksi'),
+      ],
+    };
+  }
+
+  isPrintReportOpen.value = true;
 };
 
 
@@ -683,10 +922,20 @@ onMounted(() => {
               Lihat Laporan Harian
             </button>
           </div>
-          <button @click="exportToExcel('Harian')" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md text-sm h-[38px] transition-colors flex items-center gap-2">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-            Export to Excel
-          </button>
+          <div class="flex flex-wrap gap-2 items-center">
+            <button @click="bukaModalVoidLogs" class="border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-bold py-2 px-3 rounded-md text-sm h-[38px] transition-colors flex items-center gap-1.5">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+              Riwayat Void
+            </button>
+            <button @click="bukaCetakPDF('Harian')" class="bg-slate-700 hover:bg-slate-800 text-white font-bold py-2 px-4 rounded-md text-sm h-[38px] transition-colors flex items-center gap-2">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2V9a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+              Cetak PDF
+            </button>
+            <button @click="exportToExcel('Harian')" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md text-sm h-[38px] transition-colors flex items-center gap-2">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+              Export to Excel
+            </button>
+          </div>
         </div>
         
         <!-- Summary Penjualan Harian -->
@@ -809,23 +1058,37 @@ onMounted(() => {
       </div>
 
       <!-- ==============================================
-           TAB: LAPORAN BULANAN
+           TAB: LAPORAN BULANAN (US-14 & US-16)
            ============================================== -->
       <div v-if="activeTab === 'Laporan Bulanan'" class="flex-1 flex flex-col gap-6">
         <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex flex-wrap justify-between items-end gap-4 flex-shrink-0">
-          <div class="flex gap-4 items-end flex-wrap">
+          <div class="flex gap-3 items-end flex-wrap">
             <div class="w-40">
-              <label class="block text-xs font-semibold text-slate-600 mb-1">Dari Tanggal</label>
-              <input type="date" v-model="startDateBulanan" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 text-sm">
+              <label for="filter-bulan-laporan" class="block text-xs font-semibold text-slate-600 mb-1">Pilih Bulan</label>
+              <select
+                id="filter-bulan-laporan"
+                v-model.number="selectedBulan"
+                @change="fetchLaporanBulanan('month')"
+                class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 text-sm bg-white"
+              >
+                <option v-for="(namaBln, idx) in months" :key="idx" :value="idx + 1">{{ namaBln }}</option>
+              </select>
             </div>
-            <div class="w-40">
-              <label class="block text-xs font-semibold text-slate-600 mb-1">Sampai Tanggal</label>
-              <input type="date" v-model="endDateBulanan" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 text-sm">
+            <div class="w-28">
+              <label for="filter-tahun-bulanan" class="block text-xs font-semibold text-slate-600 mb-1">Tahun</label>
+              <select
+                id="filter-tahun-bulanan"
+                v-model.number="selectedTahunBulanan"
+                @change="fetchLaporanBulanan('month')"
+                class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 text-sm bg-white"
+              >
+                <option v-for="thn in yearOptions" :key="thn" :value="thn">{{ thn }}</option>
+              </select>
             </div>
-            <button @click="fetchLaporanBulanan" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md text-sm h-[38px] transition-colors">
+            <button @click="fetchLaporanBulanan('month')" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md text-sm h-[38px] transition-colors">
               Terapkan
             </button>
-            <div class="flex gap-2 ml-2 h-[38px] items-center">
+            <div class="flex gap-2 h-[38px] items-center">
               <button @click="setPresetBulanan('Bulan Ini')" class="border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold py-1.5 px-3 rounded-md text-xs transition-colors bg-white">
                 Bulan Ini
               </button>
@@ -834,56 +1097,128 @@ onMounted(() => {
               </button>
             </div>
           </div>
-          <button @click="exportToExcel('Bulanan')" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md text-sm h-[38px] transition-colors flex items-center gap-2">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-            Export to Excel
-          </button>
+          <div class="flex flex-wrap gap-2 items-center">
+            <button @click="bukaCetakPDF('Bulanan')" class="bg-slate-700 hover:bg-slate-800 text-white font-bold py-2 px-4 rounded-md text-sm h-[38px] transition-colors flex items-center gap-2">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2V9a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+              Cetak PDF
+            </button>
+            <button @click="exportToExcel('Bulanan')" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md text-sm h-[38px] transition-colors flex items-center gap-2">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+              Export to Excel
+            </button>
+          </div>
         </div>
 
-        <!-- Grafik Tren Bulanan -->
+        <!-- Ringkasan KPI & Margin Laba Bulanan (US-14) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-xl p-4 shadow-sm">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-blue-100">Total Omzet ({{ labelPeriodeBulanan }})</p>
+            <p class="text-2xl font-black mt-1">{{ formatRupiah(ringkasanBulanan.total_omzet) }}</p>
+            <p class="text-[11px] text-blue-100 mt-1">
+              Swalayan: {{ formatRupiah(ringkasanBulanan.total_swalayan) }} · Grosir: {{ formatRupiah(ringkasanBulanan.total_grosir) }}
+            </p>
+          </div>
+          <div class="bg-gradient-to-br from-emerald-500 to-emerald-600 text-white rounded-xl p-4 shadow-sm">
+            <div class="flex justify-between items-center gap-2">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-100">Total Margin Laba</p>
+              <span class="px-2 py-0.5 rounded-full bg-white/20 text-[11px] font-bold">
+                {{ ringkasanBulanan.persentase_margin }}%
+              </span>
+            </div>
+            <p class="text-2xl font-black mt-1">{{ formatRupiah(ringkasanBulanan.total_margin_laba) }}</p>
+            <p class="text-[11px] text-emerald-100 mt-1">Dari {{ ringkasanBulanan.total_transaksi }} transaksi penjualan</p>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Pengeluaran Gudang</p>
+            <p class="text-2xl font-black text-red-600 mt-1">{{ formatRupiah(ringkasanBulanan.total_pengeluaran) }}</p>
+            <p class="text-[11px] text-slate-500 mt-1">
+              Tunai: {{ formatRupiah(ringkasanBulanan.total_beli_cash) }} · Tempo: {{ formatRupiah(ringkasanBulanan.total_beli_kredit) }}
+            </p>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Arus Kas Bersih</p>
+            <p
+              class="text-2xl font-black mt-1"
+              :class="ringkasanBulanan.laba_bersih_arus_kas >= 0 ? 'text-slate-800' : 'text-red-600'"
+            >
+              {{ formatRupiah(ringkasanBulanan.laba_bersih_arus_kas) }}
+            </p>
+            <p class="text-[11px] text-slate-500 mt-1">Selisih omzet penjualan &amp; pembelian</p>
+          </div>
+        </div>
+
+        <!-- Grafik Tren Bulanan (Tanggal 1-31) -->
         <div class="bg-white border border-slate-200 rounded-lg shadow-sm p-4 h-72 flex flex-col">
-          <h3 class="font-bold text-slate-700 mb-2">Tren Omzet dan Pengeluaran Harian</h3>
+          <div class="flex justify-between items-center mb-2">
+            <h3 class="font-bold text-slate-700">Tren Omzet, Margin Laba &amp; Pengeluaran Harian ({{ labelPeriodeBulanan }})</h3>
+            <span class="text-xs text-slate-400">{{ rekapHarianBulanan.length }} hari</span>
+          </div>
           <div class="flex-1 min-h-0 relative">
             <Line v-if="rekapHarianBulanan?.length > 0" :data="bulananChartData" :options="lineOptions" />
           </div>
         </div>
 
         <div class="bg-white border border-slate-200 rounded-lg shadow-sm overflow-hidden flex-1 flex flex-col min-h-[400px]">
-          <div class="p-4 border-b border-slate-200 bg-slate-50">
-            <h3 class="font-bold text-slate-700">Rekapitulasi Harian</h3>
+          <div class="p-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
+            <h3 class="font-bold text-slate-700">Rekapitulasi Harian ({{ labelPeriodeBulanan }})</h3>
+            <span class="text-xs font-semibold text-emerald-700">
+              Total Margin Laba: {{ formatRupiah(ringkasanBulanan.total_margin_laba) }} ({{ ringkasanBulanan.persentase_margin }}%)
+            </span>
           </div>
-          <div class="overflow-auto flex-1">
+          <div class="overflow-x-auto overflow-y-auto flex-1">
             <table class="w-full text-left text-sm text-slate-600">
               <thead class="bg-slate-100 text-slate-600 uppercase font-bold text-[11px] tracking-wider border-b border-slate-200 sticky top-0 z-10">
                 <tr>
-                  <th class="px-6 py-4 border-r border-slate-200" rowspan="2">Tanggal</th>
-                  <th class="px-6 py-2 border-b border-r border-slate-200 text-center" colspan="3">Pemasukan (Penjualan)</th>
-                  <th class="px-6 py-2 border-b border-slate-200 text-center" colspan="3">Pengeluaran (Pembelian Gudang)</th>
+                  <th class="px-4 py-3 border-r border-slate-200" rowspan="2">Tanggal</th>
+                  <th class="px-3 py-3 border-r border-slate-200 text-center" rowspan="2">Trx</th>
+                  <th class="px-4 py-2 border-b border-r border-slate-200 text-center" colspan="4">Pemasukan &amp; Margin Laba</th>
+                  <th class="px-4 py-2 border-b border-slate-200 text-center" colspan="3">Pengeluaran (Pembelian Gudang)</th>
                 </tr>
                 <tr>
-                  <th class="px-4 py-2 border-r border-slate-200 text-right">Omzet Total</th>
-                  <th class="px-4 py-2 border-r border-slate-200 text-right">Cash</th>
-                  <th class="px-4 py-2 border-r border-slate-200 text-right">Kredit</th>
+                  <th class="px-3 py-2 border-r border-slate-200 text-right">Omzet Total</th>
+                  <th class="px-3 py-2 border-r border-slate-200 text-right bg-emerald-50 text-emerald-700">Margin Laba</th>
+                  <th class="px-3 py-2 border-r border-slate-200 text-right">Cash</th>
+                  <th class="px-3 py-2 border-r border-slate-200 text-right">Kredit</th>
                   
-                  <th class="px-4 py-2 border-r border-slate-200 text-right">Total Keluar</th>
-                  <th class="px-4 py-2 border-r border-slate-200 text-right">Tunai</th>
-                  <th class="px-4 py-2 text-right">Hutang / Tempo</th>
+                  <th class="px-3 py-2 border-r border-slate-200 text-right">Total Keluar</th>
+                  <th class="px-3 py-2 border-r border-slate-200 text-right">Tunai</th>
+                  <th class="px-3 py-2 text-right">Hutang / Tempo</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-if="isLoadingBulanan">
-                  <td colspan="7" class="px-6 py-12 text-center text-slate-400">Memuat data...</td>
+                  <td colspan="9" class="px-6 py-12 text-center text-slate-400">Memuat data...</td>
                 </tr>
                 <tr v-else v-for="item in rekapHarianBulanan" :key="item.tanggal" class="border-b border-slate-100 hover:bg-slate-50 transition-colors">
-                  <td class="px-6 py-3 font-semibold text-slate-800 border-r border-slate-100">{{ item.tanggal }}</td>
-                  <td class="px-4 py-3 text-right font-bold text-blue-600 border-r border-slate-100">{{ formatRupiah(item.omzet) }}</td>
-                  <td class="px-4 py-3 text-right text-slate-600 border-r border-slate-100">{{ formatRupiah(item.cash_in) }}</td>
-                  <td class="px-4 py-3 text-right text-slate-600 border-r border-slate-100">{{ formatRupiah(item.kredit_in) }}</td>
-                  <td class="px-4 py-3 text-right font-bold text-red-600 border-r border-slate-100">{{ formatRupiah(item.pengeluaran) }}</td>
-                  <td class="px-4 py-3 text-right text-slate-600 border-r border-slate-100">{{ formatRupiah(item.cash_out) }}</td>
-                  <td class="px-4 py-3 text-right text-slate-600">{{ formatRupiah(item.kredit_out) }}</td>
+                  <td class="px-4 py-2.5 font-semibold text-slate-800 border-r border-slate-100 whitespace-nowrap">{{ item.tanggal }}</td>
+                  <td class="px-3 py-2.5 text-center text-slate-500 border-r border-slate-100">{{ item.jumlah_transaksi }}</td>
+                  <td class="px-3 py-2.5 text-right font-bold text-blue-600 border-r border-slate-100 whitespace-nowrap">{{ formatRupiah(item.omzet) }}</td>
+                  <td class="px-3 py-2.5 text-right font-bold text-emerald-700 bg-emerald-50/30 border-r border-slate-100 whitespace-nowrap">
+                    <div>{{ formatRupiah(item.margin_laba) }}</div>
+                    <div class="text-[10px] font-normal text-emerald-600">{{ item.persentase_margin }}%</div>
+                  </td>
+                  <td class="px-3 py-2.5 text-right text-slate-600 border-r border-slate-100 whitespace-nowrap">{{ formatRupiah(item.cash_in) }}</td>
+                  <td class="px-3 py-2.5 text-right text-slate-600 border-r border-slate-100 whitespace-nowrap">{{ formatRupiah(item.kredit_in) }}</td>
+                  <td class="px-3 py-2.5 text-right font-bold text-red-600 border-r border-slate-100 whitespace-nowrap">{{ formatRupiah(item.pengeluaran) }}</td>
+                  <td class="px-3 py-2.5 text-right text-slate-600 border-r border-slate-100 whitespace-nowrap">{{ formatRupiah(item.cash_out) }}</td>
+                  <td class="px-3 py-2.5 text-right text-slate-600 whitespace-nowrap">{{ formatRupiah(item.kredit_out) }}</td>
                 </tr>
               </tbody>
+              <tfoot v-if="!isLoadingBulanan && rekapHarianBulanan.length > 0" class="bg-slate-100 font-bold text-slate-800 border-t-2 border-slate-300">
+                <tr>
+                  <td class="px-4 py-3 border-r border-slate-200">TOTAL</td>
+                  <td class="px-3 py-3 text-center border-r border-slate-200">{{ ringkasanBulanan.total_transaksi }}</td>
+                  <td class="px-3 py-3 text-right text-blue-700 border-r border-slate-200 whitespace-nowrap">{{ formatRupiah(ringkasanBulanan.total_omzet) }}</td>
+                  <td class="px-3 py-3 text-right text-emerald-800 bg-emerald-100/60 border-r border-slate-200 whitespace-nowrap">
+                    {{ formatRupiah(ringkasanBulanan.total_margin_laba) }} ({{ ringkasanBulanan.persentase_margin }}%)
+                  </td>
+                  <td class="px-3 py-3 text-right border-r border-slate-200 whitespace-nowrap">{{ formatRupiah(ringkasanBulanan.total_cash) }}</td>
+                  <td class="px-3 py-3 text-right border-r border-slate-200 whitespace-nowrap">{{ formatRupiah(ringkasanBulanan.total_kredit) }}</td>
+                  <td class="px-3 py-3 text-right text-red-700 border-r border-slate-200 whitespace-nowrap">{{ formatRupiah(ringkasanBulanan.total_pengeluaran) }}</td>
+                  <td class="px-3 py-3 text-right border-r border-slate-200 whitespace-nowrap">{{ formatRupiah(ringkasanBulanan.total_beli_cash) }}</td>
+                  <td class="px-3 py-3 text-right whitespace-nowrap">{{ formatRupiah(ringkasanBulanan.total_beli_kredit) }}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </div>
@@ -891,23 +1226,26 @@ onMounted(() => {
 
 
       <!-- ==============================================
-           TAB: LAPORAN TAHUNAN
+           TAB: LAPORAN TAHUNAN (US-14 & US-16)
            ============================================== -->
       <div v-if="activeTab === 'Laporan Tahunan'" class="flex-1 flex flex-col gap-6">
         <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex flex-wrap justify-between items-end gap-4 flex-shrink-0">
-          <div class="flex gap-4 items-end flex-wrap">
-            <div class="w-40">
-              <label class="block text-xs font-semibold text-slate-600 mb-1">Dari Tanggal</label>
-              <input type="date" v-model="startDateTahunan" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 text-sm">
+          <div class="flex gap-3 items-end flex-wrap">
+            <div class="w-32">
+              <label for="filter-tahun-tahunan" class="block text-xs font-semibold text-slate-600 mb-1">Pilih Tahun</label>
+              <select
+                id="filter-tahun-tahunan"
+                v-model.number="selectedTahunTahunan"
+                @change="fetchLaporanTahunan('year')"
+                class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 text-sm bg-white"
+              >
+                <option v-for="thn in yearOptions" :key="thn" :value="thn">{{ thn }}</option>
+              </select>
             </div>
-            <div class="w-40">
-              <label class="block text-xs font-semibold text-slate-600 mb-1">Sampai Tanggal</label>
-              <input type="date" v-model="endDateTahunan" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 text-sm">
-            </div>
-            <button @click="fetchLaporanTahunan" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md text-sm h-[38px] transition-colors">
+            <button @click="fetchLaporanTahunan('year')" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md text-sm h-[38px] transition-colors">
               Terapkan
             </button>
-            <div class="flex gap-2 ml-2 h-[38px] items-center">
+            <div class="flex gap-2 h-[38px] items-center">
               <button @click="setPresetTahunan('Tahun Ini')" class="border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold py-1.5 px-3 rounded-md text-xs transition-colors bg-white">
                 Tahun Ini
               </button>
@@ -916,43 +1254,110 @@ onMounted(() => {
               </button>
             </div>
           </div>
-          <button @click="exportToExcel('Tahunan')" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md text-sm h-[38px] transition-colors flex items-center gap-2">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-            Export to Excel
-          </button>
+          <div class="flex flex-wrap gap-2 items-center">
+            <button @click="bukaCetakPDF('Tahunan')" class="bg-slate-700 hover:bg-slate-800 text-white font-bold py-2 px-4 rounded-md text-sm h-[38px] transition-colors flex items-center gap-2">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2V9a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+              Cetak PDF
+            </button>
+            <button @click="exportToExcel('Tahunan')" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md text-sm h-[38px] transition-colors flex items-center gap-2">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+              Export to Excel
+            </button>
+          </div>
+        </div>
+
+        <!-- Ringkasan KPI & Margin Laba Tahunan (US-14) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-xl p-4 shadow-sm">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-blue-100">Total Omzet ({{ labelPeriodeTahunan }})</p>
+            <p class="text-2xl font-black mt-1">{{ formatRupiah(ringkasanTahunan.total_omzet) }}</p>
+            <p class="text-[11px] text-blue-100 mt-1">
+              Swalayan: {{ formatRupiah(ringkasanTahunan.total_swalayan) }} · Grosir: {{ formatRupiah(ringkasanTahunan.total_grosir) }}
+            </p>
+          </div>
+          <div class="bg-gradient-to-br from-emerald-500 to-emerald-600 text-white rounded-xl p-4 shadow-sm">
+            <div class="flex justify-between items-center gap-2">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-100">Total Margin Laba</p>
+              <span class="px-2 py-0.5 rounded-full bg-white/20 text-[11px] font-bold">
+                {{ ringkasanTahunan.persentase_margin }}%
+              </span>
+            </div>
+            <p class="text-2xl font-black mt-1">{{ formatRupiah(ringkasanTahunan.total_margin_laba) }}</p>
+            <p class="text-[11px] text-emerald-100 mt-1">Dari {{ ringkasanTahunan.total_transaksi }} transaksi penjualan</p>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Pengeluaran Gudang</p>
+            <p class="text-2xl font-black text-red-600 mt-1">{{ formatRupiah(ringkasanTahunan.total_pengeluaran) }}</p>
+            <p class="text-[11px] text-slate-500 mt-1">Akumulasi PO pembelian gudang</p>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Arus Kas Bersih Tahunan</p>
+            <p
+              class="text-2xl font-black mt-1"
+              :class="ringkasanTahunan.laba_bersih_arus_kas >= 0 ? 'text-slate-800' : 'text-red-600'"
+            >
+              {{ formatRupiah(ringkasanTahunan.laba_bersih_arus_kas) }}
+            </p>
+            <p class="text-[11px] text-slate-500 mt-1">Selisih omzet &amp; pengeluaran tahunan</p>
+          </div>
         </div>
 
         <!-- Grafik Tren Tahunan -->
         <div class="bg-white border border-slate-200 rounded-lg shadow-sm p-4 h-72 flex flex-col">
-          <h3 class="font-bold text-slate-700 mb-2">Performa Omzet dan Pengeluaran per Bulan</h3>
+          <h3 class="font-bold text-slate-700 mb-2">Performa Omzet, Margin Laba &amp; Pengeluaran per Bulan ({{ labelPeriodeTahunan }})</h3>
           <div class="flex-1 min-h-0 relative">
             <Bar v-if="rekapBulananTahunan?.length > 0" :data="tahunanChartData" :options="barOptions" />
           </div>
         </div>
 
         <div class="bg-white border border-slate-200 rounded-lg shadow-sm overflow-hidden flex-1 flex flex-col min-h-[400px]">
-          <div class="p-4 border-b border-slate-200 bg-slate-50">
-            <h3 class="font-bold text-slate-700">Rekapitulasi Bulanan</h3>
+          <div class="p-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
+            <h3 class="font-bold text-slate-700">Rekapitulasi Bulanan ({{ labelPeriodeTahunan }})</h3>
+            <span class="text-xs font-semibold text-emerald-700">
+              Total Margin Laba: {{ formatRupiah(ringkasanTahunan.total_margin_laba) }} ({{ ringkasanTahunan.persentase_margin }}%)
+            </span>
           </div>
-          <div class="overflow-auto flex-1">
+          <div class="overflow-x-auto overflow-y-auto flex-1">
             <table class="w-full text-left text-sm text-slate-600">
               <thead class="bg-slate-100 text-slate-600 uppercase font-bold text-[11px] tracking-wider border-b border-slate-200 sticky top-0 z-10">
                 <tr>
-                  <th class="px-6 py-4">Bulan</th>
-                  <th class="px-6 py-4 text-right">Total Omzet Penjualan</th>
-                  <th class="px-6 py-4 text-right text-red-700 bg-red-50">Total Pengeluaran Gudang</th>
+                  <th class="px-5 py-4">Bulan</th>
+                  <th class="px-4 py-4 text-center">Jml Trx</th>
+                  <th class="px-4 py-4 text-right">Swalayan</th>
+                  <th class="px-4 py-4 text-right">Grosir</th>
+                  <th class="px-4 py-4 text-right">Total Omzet</th>
+                  <th class="px-4 py-4 text-right bg-emerald-50 text-emerald-700">Margin Laba</th>
+                  <th class="px-4 py-4 text-right">% Margin</th>
+                  <th class="px-4 py-4 text-right text-red-700 bg-red-50">Pengeluaran Gudang</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-if="isLoadingTahunan">
-                  <td colspan="3" class="px-6 py-12 text-center text-slate-400">Memuat data...</td>
+                  <td colspan="8" class="px-6 py-12 text-center text-slate-400">Memuat data...</td>
                 </tr>
                 <tr v-else v-for="(item, idx) in rekapBulananTahunan" :key="idx" class="border-b border-slate-100 hover:bg-slate-50 transition-colors">
-                  <td class="px-6 py-4 font-semibold text-slate-800">{{ item.bulan_nama }}</td>
-                  <td class="px-6 py-4 text-right font-bold text-blue-600">{{ formatRupiah(item.omzet) }}</td>
-                  <td class="px-6 py-4 text-right font-bold text-red-500 bg-red-50/30">{{ formatRupiah(item.pengeluaran) }}</td>
+                  <td class="px-5 py-3 font-semibold text-slate-800 whitespace-nowrap">{{ item.bulan_nama }}</td>
+                  <td class="px-4 py-3 text-center text-slate-500">{{ item.jumlah_transaksi }}</td>
+                  <td class="px-4 py-3 text-right text-slate-600 whitespace-nowrap">{{ formatRupiah(item.swalayan) }}</td>
+                  <td class="px-4 py-3 text-right text-slate-600 whitespace-nowrap">{{ formatRupiah(item.grosir) }}</td>
+                  <td class="px-4 py-3 text-right font-bold text-blue-600 whitespace-nowrap">{{ formatRupiah(item.omzet) }}</td>
+                  <td class="px-4 py-3 text-right font-bold text-emerald-700 bg-emerald-50/30 whitespace-nowrap">{{ formatRupiah(item.margin_laba) }}</td>
+                  <td class="px-4 py-3 text-right text-xs font-semibold text-emerald-600">{{ item.persentase_margin }}%</td>
+                  <td class="px-4 py-3 text-right font-bold text-red-500 bg-red-50/30 whitespace-nowrap">{{ formatRupiah(item.pengeluaran) }}</td>
                 </tr>
               </tbody>
+              <tfoot v-if="!isLoadingTahunan && rekapBulananTahunan.length > 0" class="bg-slate-100 font-bold text-slate-800 border-t-2 border-slate-300">
+                <tr>
+                  <td class="px-5 py-3">TOTAL TAHUNAN</td>
+                  <td class="px-4 py-3 text-center">{{ ringkasanTahunan.total_transaksi }}</td>
+                  <td class="px-4 py-3 text-right whitespace-nowrap">{{ formatRupiah(ringkasanTahunan.total_swalayan) }}</td>
+                  <td class="px-4 py-3 text-right whitespace-nowrap">{{ formatRupiah(ringkasanTahunan.total_grosir) }}</td>
+                  <td class="px-4 py-3 text-right text-blue-700 whitespace-nowrap">{{ formatRupiah(ringkasanTahunan.total_omzet) }}</td>
+                  <td class="px-4 py-3 text-right text-emerald-800 bg-emerald-100/60 whitespace-nowrap">{{ formatRupiah(ringkasanTahunan.total_margin_laba) }}</td>
+                  <td class="px-4 py-3 text-right text-emerald-700">{{ ringkasanTahunan.persentase_margin }}%</td>
+                  <td class="px-4 py-3 text-right text-red-700 bg-red-100/50 whitespace-nowrap">{{ formatRupiah(ringkasanTahunan.total_pengeluaran) }}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </div>
@@ -1048,6 +1453,10 @@ onMounted(() => {
                   <option value="PNS">PNS</option>
                   <option value="PPPK">PPPK</option>
                 </select>
+                <button @click="bukaCetakPDF('SHU')" :disabled="filteredSimulasiAnggota.length === 0" class="bg-slate-700 hover:bg-slate-800 text-white font-bold py-1.5 px-3 rounded text-xs transition-colors flex items-center gap-1.5 shadow-sm disabled:opacity-50">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2V9a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+                  Cetak PDF
+                </button>
                 <button @click="exportToExcel('SHU')" :disabled="filteredSimulasiAnggota.length === 0" class="bg-green-600 hover:bg-green-700 text-white font-bold py-1.5 px-4 rounded text-xs transition-colors flex items-center gap-2 shadow-sm disabled:opacity-50">
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                   Export SHU Excel
@@ -1173,9 +1582,15 @@ onMounted(() => {
               Muat Ulang
             </button>
           </div>
-          <button @click="exportToExcel('RiwayatBelanja')" :disabled="filteredRiwayatBelanja.length === 0" class="bg-green-600 hover:bg-green-700 text-white font-bold px-4 py-2 rounded-md text-sm h-[38px] disabled:opacity-50">
-            Export Excel
-          </button>
+          <div class="flex flex-wrap gap-2 items-center">
+            <button @click="bukaCetakPDF('RiwayatBelanja')" :disabled="filteredRiwayatBelanja.length === 0" class="bg-slate-700 hover:bg-slate-800 text-white font-bold px-4 py-2 rounded-md text-sm h-[38px] disabled:opacity-50 flex items-center gap-1.5">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2V9a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+              Cetak PDF
+            </button>
+            <button @click="exportToExcel('RiwayatBelanja')" :disabled="filteredRiwayatBelanja.length === 0" class="bg-green-600 hover:bg-green-700 text-white font-bold px-4 py-2 rounded-md text-sm h-[38px] disabled:opacity-50">
+              Export Excel
+            </button>
+          </div>
         </div>
 
         <div v-if="errorRiwayatBelanja" class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
@@ -1306,6 +1721,83 @@ onMounted(() => {
 
         <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end">
           <button @click="isDetailBelanjaModalOpen = false" class="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-200 rounded-md">Tutup</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL PRATINJAU CETAK PDF RESMI (US-16) -->
+    <LaporanPrintModal
+      :is-open="isPrintReportOpen"
+      :title="printReportConfig.title"
+      :subtitle="printReportConfig.subtitle"
+      :periode="printReportConfig.periode"
+      :summary-cards="printReportConfig.summaryCards"
+      :columns="printReportConfig.columns"
+      :rows="printReportConfig.rows"
+      :total-row="printReportConfig.totalRow"
+      @close="isPrintReportOpen = false"
+    />
+
+    <!-- MODAL RIWAYAT AUDIT VOID (US-11) -->
+    <div v-if="isVoidLogModalOpen" class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+      <div class="bg-white w-full max-w-4xl rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[85vh]">
+        <div class="px-6 py-4 border-b border-slate-200 bg-red-50 flex justify-between items-center">
+          <div>
+            <h3 class="font-bold text-lg text-red-800">Riwayat Audit Void (Item Keranjang &amp; Transaksi)</h3>
+            <p class="text-xs text-red-600">Catatan seluruh pembatalan yang telah diotorisasi dengan PIN Supervisor.</p>
+          </div>
+          <button @click="isVoidLogModalOpen = false" class="text-red-400 hover:text-red-600">✕</button>
+        </div>
+
+        <div class="p-6 overflow-y-auto flex-1">
+          <div v-if="voidLogsError" class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
+            {{ voidLogsError }}
+          </div>
+          <div v-else class="border border-slate-200 rounded-lg overflow-x-auto">
+            <table class="w-full text-left text-xs text-slate-600">
+              <thead class="bg-slate-100 uppercase font-bold text-[10px] text-slate-700">
+                <tr>
+                  <th class="px-4 py-2.5">Waktu</th>
+                  <th class="px-4 py-2.5">Jenis / Ref</th>
+                  <th class="px-4 py-2.5">Barang</th>
+                  <th class="px-4 py-2.5">Kasir</th>
+                  <th class="px-4 py-2.5">Otorisator</th>
+                  <th class="px-4 py-2.5">Alasan</th>
+                  <th class="px-4 py-2.5 text-right">Nominal Batal</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-if="isLoadingVoidLogs">
+                  <td colspan="7" class="px-4 py-8 text-center text-slate-400">Memuat riwayat void...</td>
+                </tr>
+                <tr v-else-if="voidLogs.length === 0">
+                  <td colspan="7" class="px-4 py-8 text-center text-slate-400">Belum ada catatan void.</td>
+                </tr>
+                <tr v-else v-for="log in voidLogs" :key="log.id_void" class="border-t border-slate-100 hover:bg-slate-50">
+                  <td class="px-4 py-2.5 whitespace-nowrap">{{ formatDate(log.timestamp) }}</td>
+                  <td class="px-4 py-2.5 whitespace-nowrap">
+                    <span v-if="log.id_transaksi" class="px-2 py-0.5 rounded bg-red-100 text-red-700 font-bold text-[10px]">
+                      #TRX-{{ log.id_transaksi }}
+                    </span>
+                    <span v-else class="px-2 py-0.5 rounded bg-amber-100 text-amber-700 font-bold text-[10px]">
+                      Item Keranjang
+                    </span>
+                  </td>
+                  <td class="px-4 py-2.5 font-semibold text-slate-800">{{ log.nama_barang || '-' }}</td>
+                  <td class="px-4 py-2.5">{{ log.nama_kasir || log.username_kasir || '-' }}</td>
+                  <td class="px-4 py-2.5 font-semibold text-blue-700">{{ log.nama_otorisator || log.username_otorisator || '-' }}</td>
+                  <td class="px-4 py-2.5">{{ log.alasan }}</td>
+                  <td class="px-4 py-2.5 text-right font-bold text-red-600 whitespace-nowrap">{{ formatRupiah(log.nominal_batal) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end">
+          <button @click="isVoidLogModalOpen = false" class="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-200 rounded-md">
+            Tutup
+          </button>
         </div>
       </div>
     </div>

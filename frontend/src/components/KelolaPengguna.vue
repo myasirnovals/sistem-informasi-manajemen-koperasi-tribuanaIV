@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import api from '../services/api';
+import { isSupervisorEligibleRole } from '../utils/voidCart';
 
 // ==========================================
 // STATE & API: Database Pengguna
@@ -20,6 +21,53 @@ const idSedangDiedit = ref(null);
 
 const isDeleteModalOpen = ref(false);
 const itemToDelete = ref(null);
+
+// Modal Atur PIN Supervisor (US-11)
+const isPinModalOpen = ref(false);
+const userForPin = ref(null);
+const supervisorPinInput = ref('');
+const supervisorPinError = ref('');
+const isSavingPin = ref(false);
+
+const bukaModalPin = (user) => {
+  userForPin.value = user;
+  supervisorPinInput.value = '';
+  supervisorPinError.value = '';
+  isPinModalOpen.value = true;
+};
+
+const tutupModalPin = () => {
+  isPinModalOpen.value = false;
+  userForPin.value = null;
+  supervisorPinInput.value = '';
+  supervisorPinError.value = '';
+};
+
+const simpanSupervisorPin = async (clearPin = false) => {
+  if (!userForPin.value) return;
+  supervisorPinError.value = '';
+
+  const pinVal = clearPin ? null : supervisorPinInput.value.trim();
+  if (!clearPin) {
+    if (!pinVal || pinVal.length < 4 || pinVal.length > 20 || /\s/.test(pinVal)) {
+      supervisorPinError.value = 'PIN supervisor harus 4 hingga 20 karakter tanpa spasi.';
+      return;
+    }
+  }
+
+  try {
+    isSavingPin.value = true;
+    const res = await api.put(`/users/${userForPin.value.id_pengguna}/pin`, { pin: pinVal });
+    await fetchData();
+    tutupModalPin();
+    tampilkanNotif('Berhasil', res.data?.message || 'PIN supervisor berhasil diperbarui.');
+  } catch (error) {
+    console.error('Error saving supervisor PIN:', error);
+    supervisorPinError.value = error.response?.data?.message || 'Gagal memperbarui PIN supervisor.';
+  } finally {
+    isSavingPin.value = false;
+  }
+};
 
 const isNotifModalOpen = ref(false);
 const notifTitle = ref('Pemberitahuan');
@@ -211,10 +259,19 @@ const konfirmasiHapus = async () => {
 
               <!-- Kolom Peran -->
               <td class="px-5 py-3">
-                <span class="inline-flex items-center px-2 py-1 rounded text-xs font-semibold"
-                  :class="user.nama_role === 'Administrator' ? 'bg-blue-100 text-blue-700' : 'bg-slate-200 text-slate-700'">
-                  {{ user.nama_role }}
-                </span>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="inline-flex items-center px-2 py-1 rounded text-xs font-semibold"
+                    :class="isSupervisorEligibleRole(user.nama_role) ? 'bg-blue-100 text-blue-700' : 'bg-slate-200 text-slate-700'">
+                    {{ user.nama_role }}
+                  </span>
+                  <span
+                    v-if="isSupervisorEligibleRole(user.nama_role)"
+                    class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold"
+                    :class="user.has_pin ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'"
+                  >
+                    {{ user.has_pin ? 'PIN Void Aktif' : 'PIN Belum Diatur' }}
+                  </span>
+                </div>
               </td>
 
               <!-- Kolom Terakhir Login -->
@@ -223,6 +280,14 @@ const konfirmasiHapus = async () => {
               <!-- Kolom Aksi -->
               <td class="px-5 py-3">
                 <div class="flex justify-center gap-2">
+                  <button
+                    v-if="isSupervisorEligibleRole(user.nama_role)"
+                    @click="bukaModalPin(user)"
+                    class="text-amber-600 hover:text-amber-700 bg-amber-50 hover:bg-amber-100 p-1.5 rounded transition-colors"
+                    title="Atur PIN Supervisor"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
+                  </button>
                   <button @click="bukaModalEdit(user)" class="text-slate-400 hover:text-blue-600 bg-slate-100 hover:bg-blue-50 p-1.5 rounded transition-colors" title="Edit Pengguna">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
                   </button>
@@ -285,6 +350,66 @@ const konfirmasiHapus = async () => {
           <button @click="simpanPengguna" class="px-4 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-sm transition-colors">Simpan Data</button>
         </div>
 
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL ATUR PIN SUPERVISOR (US-11) -->
+    <!-- ========================================== -->
+    <div v-if="isPinModalOpen && userForPin" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+      <div class="bg-white w-full max-w-md rounded-xl shadow-xl flex flex-col overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-200 flex justify-between items-center bg-amber-50">
+          <div>
+            <h3 class="font-bold text-lg text-slate-800">Atur PIN Supervisor</h3>
+            <p class="text-xs text-slate-500">{{ userForPin.nama_pengguna }} (@{{ userForPin.username }}) · {{ userForPin.nama_role }}</p>
+          </div>
+          <button @click="tutupModalPin" class="text-slate-400 hover:text-slate-600 focus:outline-none">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+          </button>
+        </div>
+
+        <div class="p-6 flex flex-col gap-4">
+          <p class="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-md p-3">
+            PIN ini digunakan untuk mengotorisasi pembatalan (<strong>Void</strong>) item keranjang di Kasir Swalayan/Grosir maupun pembatalan transaksi di Laporan Harian.
+          </p>
+          <div>
+            <label for="supervisor-pin-setting" class="block text-sm font-semibold text-slate-700 mb-1">
+              PIN Baru (4–20 karakter tanpa spasi)
+            </label>
+            <input
+              id="supervisor-pin-setting"
+              type="password"
+              v-model="supervisorPinInput"
+              autocomplete="off"
+              placeholder="Contoh: 123456"
+              class="w-full border border-slate-300 px-3 py-2 rounded-md text-sm focus:outline-none focus:border-amber-600"
+            >
+          </div>
+          <div v-if="supervisorPinError" class="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded text-xs font-semibold">
+            {{ supervisorPinError }}
+          </div>
+        </div>
+
+        <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-between items-center gap-3">
+          <button
+            v-if="userForPin.has_pin"
+            type="button"
+            @click="simpanSupervisorPin(true)"
+            :disabled="isSavingPin"
+            class="px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-md transition-colors disabled:opacity-50"
+          >
+            Hapus PIN
+          </button>
+          <span v-else></span>
+          <div class="flex gap-2">
+            <button type="button" @click="tutupModalPin" :disabled="isSavingPin" class="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-200 rounded-md transition-colors">
+              Batal
+            </button>
+            <button type="button" @click="simpanSupervisorPin(false)" :disabled="isSavingPin" class="px-4 py-2 text-sm font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-md shadow-sm transition-colors disabled:opacity-50">
+              {{ isSavingPin ? 'Menyimpan...' : 'Simpan PIN' }}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
