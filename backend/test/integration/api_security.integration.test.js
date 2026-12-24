@@ -351,5 +351,27 @@ test('E. Defensive Security Audit Probes: XSS storage, CORS reflection, verifyAd
     recordFinding('HTTP Security Headers', 'LOW', `Header keamanan belum terpasang (mis. via helmet): ${missingHeaders.join(', ')}.`);
   }
 
+  // Probe 6: Issue #30 & #32 live verification (DEF-02 Kasir Swalayan barang list + negative DB boundaries)
+  const rSwalayan = await api('GET', '/api/barang?tipe=swalayan', { token: kasirToken });
+  assert.equal(rSwalayan.status, 200);
+  assert.ok(Array.isArray(rSwalayan.json?.data) && rSwalayan.json.data.length > 0, 'DEF-02: Kasir Swalayan wajib mengembalikan produk aktif');
+
+  const rNegPO = await api('POST', '/api/pembelian', {
+    token: adminToken,
+    body: {
+      kategori: 'Swalayan',
+      id_supplier: 1,
+      metode_pembayaran: 'Kontrabon',
+      jatuh_tempo: '2014-03-14',
+      items: [{ id_barang: 1, jumlah: -1000, harga_satuan: -125000 }],
+    },
+  });
+  assert.equal(rNegPO.status, 400, 'Issue #32: PO qty/harga negatif & jatuh tempo lampau wajib ditolak 400');
+
   assert.equal(rRoot.status, 200);
+  assert.equal(
+    securityFindings.length,
+    0,
+    `Masih ditemukan celah keamanan: ${securityFindings.map((f) => `${f.category}: ${f.detail}`).join('; ')}`
+  );
 });

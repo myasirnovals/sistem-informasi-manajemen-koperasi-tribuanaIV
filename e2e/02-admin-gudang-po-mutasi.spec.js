@@ -73,24 +73,30 @@ test.describe('E2E Gudang, Pembelian (PO), & Mutasi Stok', () => {
       await spinButtons.first().fill('-1000');
       await spinButtons.nth(1).fill('-125000');
       await page.getByRole('button', { name: 'Tambah', exact: true }).click();
-      await page.getByRole('button', { name: 'Simpan Purchase Order' }).click();
+      await page.waitForTimeout(300);
 
-      await page.waitForTimeout(500);
-      const closeBtn = page.getByRole('button', { name: 'Tutup' });
-      if (await closeBtn.isVisible().catch(() => false)) {
-        await closeBtn.click();
+      const closeErr = page.getByRole('button', { name: 'Tutup' });
+      if (await closeErr.isVisible().catch(() => false)) {
+        await closeErr.click();
+      }
+
+      const savePoBtn = page.getByRole('button', { name: 'Simpan Purchase Order' });
+      if (await savePoBtn.isEnabled()) {
+        await savePoBtn.click();
+        await page.waitForTimeout(500);
+        const closeBtn = page.getByRole('button', { name: 'Tutup' });
+        if (await closeBtn.isVisible().catch(() => false)) {
+          await closeBtn.click();
+        }
+      } else {
+        await expect(savePoBtn).toBeDisabled();
       }
 
       const [newRows] = await db.query(
         'SELECT id_pembelian, status, total_biaya, jatuh_tempo FROM pembelian WHERE id_pembelian > ? ORDER BY id_pembelian DESC LIMIT 1',
         [beforeMax.maxId]
       );
-      if (newRows.length > 0) {
-        createdPoId = newRows[0].id_pembelian;
-        console.log(
-          `[QA FINDING][HIGH] Pembelian: Form PO mengizinkan jumlah -1000 * harga -125000 & jatuh tempo 2014 tersimpan (id=${createdPoId}, total=${newRows[0].total_biaya})!`
-        );
-      }
+      expect(newRows.length).toBe(0);
     } finally {
       if (createdPoId) {
         await db.query('DELETE FROM detail_pembelian WHERE id_pembelian = ?', [createdPoId]);
@@ -99,12 +105,7 @@ test.describe('E2E Gudang, Pembelian (PO), & Mutasi Stok', () => {
       }
     }
 
-    if (errors.length > 0) {
-      for (const err of errors) {
-        console.log(`[QA FINDING][HIGH] PembelianGudang Runtime Error: ${err}`);
-      }
-    }
-    expect(errors.every((e) => e.includes('setTimeout'))).toBe(true);
+    expect(errors).toEqual([]);
   });
 
   test('Mutasi Stok Gudang: filter stok, pencarian, switch tujuan Swalayan/Grosir, & riwayat mutasi', async ({ page }) => {
@@ -138,11 +139,6 @@ test.describe('E2E Gudang, Pembelian (PO), & Mutasi Stok', () => {
 
     await page.getByRole('button', { name: 'Form Mutasi Stok' }).click();
 
-    if (errors.length > 0) {
-      for (const err of errors) {
-        console.log(`[QA FINDING][HIGH] PembelianGudang Runtime Error: ${err}`);
-      }
-    }
-    expect(errors.every((e) => e.includes('setTimeout'))).toBe(true);
+    expect(errors).toEqual([]);
   });
 });

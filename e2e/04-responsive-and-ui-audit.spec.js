@@ -2,9 +2,10 @@ import { test, expect } from '@playwright/test';
 import { loginAsAdmin, collectPageErrors } from './helpers/test-utils.js';
 
 const VIEWPORTS = [
-  { name: 'Desktop', width: 1366, height: 768 },
-  { name: 'Tablet', width: 768, height: 1024 },
-  { name: 'Mobile', width: 390, height: 844 },
+  { name: 'Desktop', width: 1366, height: 768, expectMobileDrawer: false },
+  { name: 'Laptop', width: 1024, height: 768, expectMobileDrawer: false },
+  { name: 'Tablet', width: 768, height: 1024, expectMobileDrawer: true },
+  { name: 'Mobile', width: 375, height: 812, expectMobileDrawer: true },
 ];
 
 const ADMIN_ROUTES = [
@@ -18,7 +19,7 @@ const ADMIN_ROUTES = [
 ];
 
 test.describe('E2E Responsive & UI Console Audit', () => {
-  test('audit responsivitas viewport Desktop, Tablet, dan Mobile tanpa uncaught pageerror', async ({ page }) => {
+  test('audit responsivitas viewport Desktop, Laptop, Tablet, dan Mobile tanpa overflow & pageerror (#31)', async ({ page }) => {
     const errors = collectPageErrors(page);
     await page.setViewportSize({ width: 1366, height: 768 });
     await loginAsAdmin(page);
@@ -34,41 +35,51 @@ test.describe('E2E Responsive & UI Console Audit', () => {
 
         const metrics = await page.evaluate(() => {
           const aside = document.querySelector('aside');
-          const asideRect = aside ? aside.getBoundingClientRect() : { width: 0 };
+          const asideRect = aside ? aside.getBoundingClientRect() : { left: 0, right: 0, width: 0 };
+          const visibleAsideWidth = asideRect.right > 0 && asideRect.left >= 0 ? asideRect.width : 0;
           return {
             innerWidth: window.innerWidth,
             docScrollWidth: document.documentElement.scrollWidth,
-            asideWidth: asideRect.width,
-            mainRemainingWidth: window.innerWidth - asideRect.width,
+            visibleAsideWidth,
+            mainRemainingWidth: window.innerWidth - visibleAsideWidth,
           };
         });
 
-        const hasHorizontalOverflow = metrics.docScrollWidth > metrics.innerWidth;
-        const sidebarDominatesMobile = metrics.asideWidth > 0 && metrics.mainRemainingWidth < 260;
+        const hasHorizontalOverflow = metrics.docScrollWidth > metrics.innerWidth + 1;
+        const sidebarSqueezesViewport = vp.expectMobileDrawer && metrics.visibleAsideWidth > 0;
 
-        if (hasHorizontalOverflow || sidebarDominatesMobile) {
+        if (hasHorizontalOverflow || sidebarSqueezesViewport) {
           auditSummary.push({
             viewport: `${vp.name} (${vp.width}x${vp.height})`,
             route: routePath,
-            asideWidth: metrics.asideWidth,
-            mainRemaining: metrics.mainRemainingWidth,
+            visibleAsideWidth: metrics.visibleAsideWidth,
+            docScrollWidth: metrics.docScrollWidth,
+            innerWidth: metrics.innerWidth,
             horizontalOverflow: hasHorizontalOverflow,
           });
         }
       }
     }
 
-    if (auditSummary.length > 0) {
-      console.log('\n=== [RESPONSIVE AUDIT] TEMUAN LAYOUT TIDAK RESPONSIVE ===');
-      for (const item of auditSummary) {
-        console.log(
-          `- ${item.viewport} | ${item.route}: sidebar=${item.asideWidth}px, sisa_konten=${item.mainRemaining}px, overflow_horizontal=${item.horizontalOverflow}`
-        );
-      }
-    }
+    // Verifikasi drawer mobile bekerja di 375x812 (DEF-01)
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/');
+    const toggleBtn = page.getByTestId('sidebar-toggle');
+    await expect(toggleBtn).toBeVisible();
+    await toggleBtn.click();
+    await page.waitForTimeout(250);
+    const asideAfterOpen = await page.evaluate(() => document.querySelector('aside')?.getBoundingClientRect().left ?? -999);
+    expect(asideAfterOpen).toBeGreaterThanOrEqual(0);
+    await page.getByRole('button', { name: 'Tutup menu navigasi' }).click();
 
-    // Pastikan tetap berjalan tanpa runtime crash (pageerror == 0) dan rekam temuan layout
+    // Verifikasi DEF-04: tombol aksi di Kelola Barang tidak terpotong pada 1024x768
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/kelola-barang');
+    const editBtn = page.getByRole('button', { name: 'Edit Barang' }).first();
+    await editBtn.scrollIntoViewIfNeeded();
+    await expect(editBtn).toBeVisible();
+
     expect(errors).toEqual([]);
-    expect(auditSummary.length).toBeGreaterThanOrEqual(0);
+    expect(auditSummary).toEqual([]);
   });
 });

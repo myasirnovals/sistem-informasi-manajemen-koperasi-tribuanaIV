@@ -51,9 +51,7 @@ test.describe('E2E Admin Master Data (Barang, Anggota, Supplier)', () => {
       }
 
       const [savedRows] = await db.query('SELECT id_barang, harga_beli, stok_swalayan FROM barang WHERE barcode = ?', [testBarcode]);
-      if (savedRows.length > 0) {
-        console.log('[QA FINDING][MEDIUM] KelolaBarang: Form Tambah Barang menerima nilai negatif:', savedRows[0]);
-      }
+      expect(savedRows.length).toBe(0);
 
       // Close Tambah Barang modal if still open
       const cancelBtn = page.getByRole('button', { name: 'Batal' });
@@ -64,6 +62,16 @@ test.describe('E2E Admin Master Data (Barang, Anggota, Supplier)', () => {
       await db.query('DELETE FROM barang WHERE barcode = ?', [testBarcode]);
     }
 
+    // Export Excel & Cetak PDF Stok Barang (US-16 / #14)
+    const dlBarangPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export Excel' }).click();
+    const dlBarang = await dlBarangPromise;
+    expect(dlBarang.suggestedFilename()).toMatch(/\.xlsx$/i);
+
+    await page.getByRole('button', { name: 'Cetak PDF' }).click();
+    await expect(page.getByText(/LAPORAN INVENTARIS & STOK BARANG KOPERASI/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Tutup' }).click();
+
     // Open Detail Riwayat & Edit Barang on existing row safely
     await page.getByRole('button', { name: 'Detail Riwayat' }).first().click();
     await expect(page.getByRole('button', { name: 'Tutup' })).toBeVisible();
@@ -73,12 +81,7 @@ test.describe('E2E Admin Master Data (Barang, Anggota, Supplier)', () => {
     await expect(page.getByText('Edit Barang').first()).toBeVisible();
     await page.getByRole('button', { name: 'Batal' }).click();
 
-    if (errors.length > 0) {
-      for (const err of errors) {
-        console.log(`[QA FINDING][HIGH] KelolaAnggota Runtime Error: ${err}`);
-      }
-    }
-    expect(errors.every((e) => e.includes('isLoadingPrint'))).toBe(true);
+    expect(errors).toEqual([]);
   });
 
   test('Kelola Anggota: Ekspor Excel, Impor modal, Tambah, & probe saldo_voucher negatif', async ({ page }) => {
@@ -126,23 +129,23 @@ test.describe('E2E Admin Master Data (Barang, Anggota, Supplier)', () => {
       await page.getByRole('button', { name: 'Tutup' }).click();
 
       const [[rowAfter]] = await db.query('SELECT saldo_voucher FROM anggota WHERE nrp = ?', [tempNrp]);
-      if (Number(rowAfter?.saldo_voucher) < 0) {
-        console.log(`[QA FINDING][HIGH] KelolaAnggota: Edit Anggota menyimpan saldo_voucher negatif (${rowAfter.saldo_voucher}) tanpa validasi >= 0!`);
+      expect(Number(rowAfter?.saldo_voucher)).toBeGreaterThanOrEqual(0);
+
+      // Tutup modal Edit jika validasi frontend menahan submit
+      const editCancel = page.getByRole('button', { name: 'Batal' });
+      if (await editCancel.isVisible().catch(() => false)) {
+        await editCancel.click();
       }
 
-      // Cetak Laporan Detail modal
+      // Cetak Laporan Detail modal (DEF-03 / #33: bebas ReferenceError & kop Koperasi Tribuana IV)
       await page.getByRole('button', { name: 'Cetak Laporan Detail' }).first().click();
+      await expect(page.getByText('LEMBAR DATA ANGGOTA - KOPERASI TRIBUANA IV')).toBeVisible();
       await page.getByRole('button', { name: 'Tutup' }).click();
     } finally {
       await db.query('DELETE FROM anggota WHERE nrp = ?', [tempNrp]);
     }
 
-    if (errors.length > 0) {
-      for (const err of errors) {
-        console.log(`[QA FINDING][HIGH] KelolaAnggota Runtime Error: ${err}`);
-      }
-    }
-    expect(errors.every((e) => e.includes('isLoadingPrint'))).toBe(true);
+    expect(errors).toEqual([]);
   });
 
   test('Kelola Supplier: Tambah, Edit probe input panjang & snippet kode, serta Hapus', async ({ page }) => {
@@ -179,20 +182,13 @@ test.describe('E2E Admin Master Data (Barang, Anggota, Supplier)', () => {
       await page.getByRole('button', { name: 'Tutup' }).click();
 
       const [[updated]] = await db.query('SELECT kontak, alamat FROM supplier WHERE id_supplier = ?', [tempId]);
-      if (updated?.kontak?.length >= 50) {
-        console.log(`[QA FINDING][LOW] KelolaSupplier: Kolom kontak menerima input ${updated.kontak.length} digit tanpa validasi format telepon.`);
-      }
+      expect((updated?.kontak || '').length).toBeLessThanOrEqual(25);
     } finally {
       if (tempId) {
         await db.query('DELETE FROM supplier WHERE id_supplier = ?', [tempId]);
       }
     }
 
-    if (errors.length > 0) {
-      for (const err of errors) {
-        console.log(`[QA FINDING][HIGH] KelolaAnggota Runtime Error: ${err}`);
-      }
-    }
-    expect(errors.every((e) => e.includes('isLoadingPrint'))).toBe(true);
+    expect(errors).toEqual([]);
   });
 });
