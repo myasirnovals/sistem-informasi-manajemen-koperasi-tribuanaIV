@@ -1,24 +1,20 @@
 const mysql = require('mysql2/promise');
 require('dotenv').config();
+const { parseDatabaseConfig } = require('./env');
 
-const pool = mysql.createPool({
-  host: process.env.DB_HOST || 'localhost',
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || '',
-  database: process.env.DB_NAME || 'db_koperasi',
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0
-});
+const poolConfig = parseDatabaseConfig(process.env);
+const pool = mysql.createPool(poolConfig);
 
-// Test the connection
-pool.getConnection()
-  .then(connection => {
-    console.log('Database connected successfully');
-    connection.release();
-  })
-  .catch(err => {
-    console.error('Database connection failed:', err.message);
-  });
+// Hindari koneksi eager yang tidak perlu saat serverless cold start / unit test
+if (!process.env.VERCEL && process.env.NODE_ENV !== 'test') {
+  pool.getConnection()
+    .then((connection) => {
+      console.log(`Database connected successfully (${poolConfig.host}:${poolConfig.port}/${poolConfig.database})`);
+      connection.release();
+    })
+    .catch((err) => {
+      console.error('Database connection failed:', err.message);
+    });
+}
 
 module.exports = pool;

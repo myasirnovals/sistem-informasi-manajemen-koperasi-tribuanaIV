@@ -1,20 +1,40 @@
 const LOCAL_ORIGIN_REGEX = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
 
 /**
- * Parse whitelisted origins from FRONTEND_URL / CORS_ORIGINS environment variables.
+ * Normalize raw origin or bare Vercel hostname (without protocol) into origin string.
+ * @param {string} rawValue
+ * @returns {string}
+ */
+const normalizeOriginValue = (rawValue) => {
+  const trimmed = String(rawValue || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+  return `https://${trimmed}`.toLowerCase();
+};
+
+/**
+ * Parse whitelisted origins from FRONTEND_URL / CORS_ORIGIN / CORS_ORIGINS / Vercel env vars.
  * @param {object} env
  * @returns {Set<string>}
  */
 const getAllowedOrigins = (env = process.env) => {
-  const rawList = [env.FRONTEND_URL, env.CORS_ORIGINS]
+  const rawList = [
+    env.FRONTEND_URL,
+    env.CORS_ORIGIN,
+    env.CORS_ORIGINS,
+    env.VERCEL_URL,
+    env.VERCEL_PROJECT_PRODUCTION_URL,
+  ]
     .filter(Boolean)
     .flatMap((val) => String(val).split(','));
 
   const normalized = new Set();
   for (const item of rawList) {
-    const trimmed = item.trim().replace(/\/+$/, '');
-    if (trimmed) {
-      normalized.add(trimmed.toLowerCase());
+    const clean = normalizeOriginValue(item);
+    if (clean) {
+      normalized.add(clean);
     }
   }
   return normalized;

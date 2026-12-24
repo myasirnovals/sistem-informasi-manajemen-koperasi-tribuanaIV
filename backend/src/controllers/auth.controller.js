@@ -1,6 +1,7 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const db = require('../config/db');
+const { getJwtSecret, getAuthCookieOptions } = require('../config/env');
 const { prepareSupervisorPinForRole } = require('../utils/supervisorPin');
 
 const login = async (req, res) => {
@@ -35,7 +36,7 @@ const login = async (req, res) => {
 
     const token = jwt.sign(
       { id_pengguna: user.id_pengguna, id_role: user.id_role, username: user.username },
-      process.env.JWT_SECRET || 'supersecretjwtkey_koperasi',
+      getJwtSecret(),
       { expiresIn: process.env.JWT_EXPIRES_IN || '1d' }
     );
 
@@ -44,12 +45,7 @@ const login = async (req, res) => {
     delete user.pin;
     user.has_pin = hasPin;
 
-    res.cookie('token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 24 * 60 * 60 * 1000
-    });
+    res.cookie('token', token, getAuthCookieOptions());
 
     res.status(200).json({
       message: 'Login successful',
@@ -153,7 +149,7 @@ const resetPassword = async (req, res) => {
 };
 
 const logout = (req, res) => {
-  res.clearCookie('token');
+  res.clearCookie('token', getAuthCookieOptions(process.env, { includeMaxAge: false }));
   res.status(200).json({ message: 'Berhasil keluar (logout)' });
 };
 
