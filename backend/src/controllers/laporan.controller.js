@@ -272,12 +272,12 @@ const getLaporanHarian = async (req, res) => {
         SUM(CASE WHEN jenis_transaksi = 'Grosir' THEN total_bayar ELSE 0 END) as total_grosir,
         COUNT(id_transaksi) as total_transaksi
       FROM transaksi 
-      WHERE DATE(waktu_transaksi) = ? AND total_bayar > 0
+      WHERE DATE(waktu_transaksi) = ? AND COALESCE(status, 'Selesai') != 'Dibatalkan' AND total_bayar > 0
     `, [tanggal]);
 
     // Rincian transaksi hari ini
     const [transaksiRows] = await db.execute(`
-      SELECT t.id_transaksi, t.waktu_transaksi, t.total_bayar, t.dibayar_voucher, t.metode_pembayaran, t.jenis_transaksi,
+      SELECT t.id_transaksi, t.waktu_transaksi, t.total_bayar, t.dibayar_voucher, t.metode_pembayaran, t.jenis_transaksi, t.status,
              p.nama_pengguna as nama_kasir, a.nama as nama_anggota
       FROM transaksi t
       LEFT JOIN pengguna p ON t.id_pengguna = p.id_pengguna
@@ -335,7 +335,7 @@ const getLaporanBulanan = async (req, res) => {
         SUM(CASE WHEN jenis_transaksi = 'Grosir' THEN total_bayar ELSE 0 END) as total_grosir,
         COUNT(id_transaksi) as jumlah_transaksi
       FROM transaksi
-      WHERE DATE(waktu_transaksi) >= ? AND DATE(waktu_transaksi) <= ? AND total_bayar > 0
+      WHERE DATE(waktu_transaksi) >= ? AND DATE(waktu_transaksi) <= ? AND COALESCE(status, 'Selesai') != 'Dibatalkan' AND total_bayar > 0
       GROUP BY tanggal
       ORDER BY tanggal ASC
     `, [startDate, endDate]);
@@ -391,7 +391,7 @@ const getLaporanTahunan = async (req, res) => {
         SUM(CASE WHEN jenis_transaksi = 'Grosir' THEN total_bayar ELSE 0 END) as total_grosir,
         COUNT(id_transaksi) as jumlah_transaksi
       FROM transaksi
-      WHERE DATE(waktu_transaksi) >= ? AND DATE(waktu_transaksi) <= ? AND total_bayar > 0
+      WHERE DATE(waktu_transaksi) >= ? AND DATE(waktu_transaksi) <= ? AND COALESCE(status, 'Selesai') != 'Dibatalkan' AND total_bayar > 0
       GROUP BY DATE_FORMAT(waktu_transaksi, '%Y-%m')
       ORDER BY bulan ASC
     `, [startDate, endDate]);
@@ -440,7 +440,7 @@ const resolveOptionalPeriod = (input = {}) => {
  * Aggregate per-NRP spending metrics (Swalayan, Grosir, voucher usage, transaction count).
  */
 const fetchMemberSpendingSummary = async ({ startDate, endDate, includeVoucher = true, nrp = null }) => {
-  const whereClauses = ['nrp IS NOT NULL', 'total_bayar > 0'];
+  const whereClauses = ['nrp IS NOT NULL', "COALESCE(status, 'Selesai') != 'Dibatalkan'", 'total_bayar > 0'];
   const params = [];
 
   if (startDate && endDate) {
@@ -704,7 +704,7 @@ const getRiwayatBelanjaAnggota = async (req, res) => {
 
     let detail_transaksi = [];
     if (nrp) {
-      const trxWhere = ['nrp = ?', 'total_bayar > 0'];
+      const trxWhere = ['nrp = ?', "COALESCE(status, 'Selesai') != 'Dibatalkan'", 'total_bayar > 0'];
       const trxParams = [String(nrp).trim()];
       if (period.startDate && period.endDate) {
         trxWhere.push('DATE(waktu_transaksi) >= ? AND DATE(waktu_transaksi) <= ?');
@@ -756,7 +756,7 @@ const isCashierUser = async (user) => {
  * Query system sales & voucher summary for cash drawer reconciliation.
  */
 const queryRekonsiliasiSummary = async (tanggal, idKasir = null) => {
-  const whereClauses = ['DATE(waktu_transaksi) = ?', 'total_bayar > 0'];
+  const whereClauses = ['DATE(waktu_transaksi) = ?', "COALESCE(status, 'Selesai') != 'Dibatalkan'", 'total_bayar > 0'];
   const params = [tanggal];
 
   if (idKasir !== null && idKasir !== undefined && idKasir !== '') {

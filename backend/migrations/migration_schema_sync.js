@@ -59,6 +59,14 @@ async function migrateSchemaSync(externalConn = null) {
         "ALTER TABLE transaksi MODIFY COLUMN metode_pembayaran ENUM('Cash','Kredit','QRIS','Transfer Bank') DEFAULT 'Cash'"
       );
     }
+    if (!(await columnExists(connection, 'transaksi', 'status'))) {
+      await connection.query(
+        "ALTER TABLE transaksi ADD COLUMN status ENUM('Selesai','Dibatalkan') NOT NULL DEFAULT 'Selesai' AFTER metode_pembayaran"
+      );
+      await connection.query(
+        "UPDATE transaksi SET status = 'Dibatalkan' WHERE total_bayar = 0"
+      );
+    }
 
     await connection.query(`
       CREATE TABLE IF NOT EXISTS jurnal_akuntansi (

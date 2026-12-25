@@ -140,6 +140,7 @@ CREATE TABLE `transaksi` (
   `total_keuntungan` decimal(15,2) DEFAULT '0.00',
   `dibayar_voucher` decimal(15,2) DEFAULT '0.00',
   `metode_pembayaran` enum('Cash','Kredit','QRIS','Transfer Bank') DEFAULT 'Cash',
+  `status` enum('Selesai','Dibatalkan') NOT NULL DEFAULT 'Selesai',
   `jenis_transaksi` varchar(50) DEFAULT NULL,
   `id_pengguna` int DEFAULT NULL,
   `nrp` varchar(50) DEFAULT NULL,

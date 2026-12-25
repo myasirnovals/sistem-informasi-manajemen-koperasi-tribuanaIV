@@ -218,16 +218,16 @@ const getRiwayatTransaksiAnggota = async (req, res) => {
     }
 
     const [transaksi] = await db.execute(`
-      SELECT id_transaksi, waktu_transaksi, total_bayar, jenis_transaksi 
+      SELECT id_transaksi, waktu_transaksi, total_bayar, jenis_transaksi, status
       FROM transaksi 
-      WHERE nrp = ? 
+      WHERE nrp = ? AND COALESCE(status, 'Selesai') != 'Dibatalkan' AND total_bayar > 0
       ORDER BY waktu_transaksi DESC
     `, [nrp]);
 
     const [akumulasi] = await db.execute(`
       SELECT SUM(total_bayar) as total_pembelanjaan
       FROM transaksi 
-      WHERE nrp = ?
+      WHERE nrp = ? AND COALESCE(status, 'Selesai') != 'Dibatalkan' AND total_bayar > 0
     `, [nrp]);
 
     res.json({
@@ -250,8 +250,8 @@ const getRekapVoucherAll = async (req, res) => {
         a.pangkat,
         a.jenis_anggota,
         CAST(a.saldo_voucher AS DECIMAL(15,2)) as saldo_voucher,
-        COALESCE(SUM(t.dibayar_voucher), 0) as total_voucher_terpakai,
-        COALESCE(SUM(t.total_bayar), 0) as total_pembelanjaan
+        COALESCE(SUM(CASE WHEN COALESCE(t.status, 'Selesai') != 'Dibatalkan' AND t.total_bayar > 0 THEN t.dibayar_voucher ELSE 0 END), 0) as total_voucher_terpakai,
+        COALESCE(SUM(CASE WHEN COALESCE(t.status, 'Selesai') != 'Dibatalkan' AND t.total_bayar > 0 THEN t.total_bayar ELSE 0 END), 0) as total_pembelanjaan
       FROM anggota a
       LEFT JOIN transaksi t ON a.nrp = t.nrp
       WHERE a.is_active = 1
@@ -297,16 +297,16 @@ const getDetailCetakAnggota = async (req, res) => {
     const anggota = anggotaRows[0];
 
     const [transaksiRows] = await db.execute(`
-      SELECT id_transaksi, waktu_transaksi, total_bayar, dibayar_voucher, jenis_transaksi, metode_pembayaran
+      SELECT id_transaksi, waktu_transaksi, total_bayar, dibayar_voucher, jenis_transaksi, metode_pembayaran, status
       FROM transaksi 
-      WHERE nrp = ? 
+      WHERE nrp = ? AND COALESCE(status, 'Selesai') != 'Dibatalkan' AND total_bayar > 0
       ORDER BY waktu_transaksi DESC
     `, [nrp]);
 
     const [summaryRows] = await db.execute(`
       SELECT COALESCE(SUM(dibayar_voucher), 0) as total_terpakai, COALESCE(SUM(total_bayar), 0) as total_pembelanjaan
       FROM transaksi
-      WHERE nrp = ?
+      WHERE nrp = ? AND COALESCE(status, 'Selesai') != 'Dibatalkan' AND total_bayar > 0
     `, [nrp]);
 
     const sisaSaldo = parseFloat(anggota.saldo_voucher || 0);
