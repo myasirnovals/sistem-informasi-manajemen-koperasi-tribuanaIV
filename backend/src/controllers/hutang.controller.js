@@ -4,9 +4,9 @@ exports.getAllHutang = async (req, res) => {
   try {
     const [rows] = await db.execute(`
       SELECT h.*, p.waktu_pembelian, p.total_biaya as po_total_biaya, s.nama_supplier 
-      FROM Hutang_Supplier h
-      JOIN Pembelian p ON h.id_pembelian = p.id_pembelian
-      JOIN Supplier s ON h.id_supplier = s.id_supplier
+      FROM hutang_supplier h
+      JOIN pembelian p ON h.id_pembelian = p.id_pembelian
+      JOIN supplier s ON h.id_supplier = s.id_supplier
       ORDER BY h.tanggal_jatuh_tempo ASC
     `);
     res.status(200).json(rows);
@@ -29,7 +29,7 @@ exports.bayarHutang = async (req, res) => {
 
     await connection.beginTransaction();
 
-    const [hutangRows] = await connection.execute('SELECT * FROM Hutang_Supplier WHERE id_hutang = ? FOR UPDATE', [id]);
+    const [hutangRows] = await connection.execute('SELECT * FROM hutang_supplier WHERE id_hutang = ? FOR UPDATE', [id]);
     if (hutangRows.length === 0) throw new Error("Hutang tidak ditemukan");
     
     const hutang = hutangRows[0];
@@ -44,18 +44,18 @@ exports.bayarHutang = async (req, res) => {
     if (newSisa <= 0) newStatus = 'Lunas';
 
     await connection.execute(
-      'UPDATE Hutang_Supplier SET sisa_hutang = ?, status_lunas = ? WHERE id_hutang = ?',
+      'UPDATE hutang_supplier SET sisa_hutang = ?, status_lunas = ? WHERE id_hutang = ?',
       [newSisa, newStatus, id]
     );
 
     await connection.execute(
-      'INSERT INTO Riwayat_Cicilan_Hutang (id_hutang, nominal_bayar, metode_pembayaran, keterangan) VALUES (?, ?, ?, ?)',
+      'INSERT INTO riwayat_cicilan_hutang (id_hutang, nominal_bayar, metode_pembayaran, keterangan) VALUES (?, ?, ?, ?)',
       [id, nominalBayar, metode_pembayaran || 'Transfer', keterangan || null]
     );
 
     // Jurnal Akuntansi Pelunasan Hutang
     await connection.execute(
-      `INSERT INTO Jurnal_Akuntansi (keterangan, akun_debit, akun_kredit, nominal, id_transaksi_referensi, jenis_referensi) 
+      `INSERT INTO jurnal_akuntansi (keterangan, akun_debit, akun_kredit, nominal, id_transaksi_referensi, jenis_referensi) 
        VALUES (?, 'Hutang Dagang', 'Kas', ?, ?, 'Pelunasan Hutang')`,
       [`Pelunasan Hutang ID ${id}`, nominalBayar, id]
     );
@@ -63,7 +63,7 @@ exports.bayarHutang = async (req, res) => {
     // Update status pembayaran di Pembelian jika lunas
     if (newStatus === 'Lunas') {
       await connection.execute(
-        'UPDATE Pembelian SET status_pembayaran = ? WHERE id_pembelian = ?',
+        'UPDATE pembelian SET status_pembayaran = ? WHERE id_pembelian = ?',
         ['Lunas', hutang.id_pembelian]
       );
     }
@@ -85,7 +85,7 @@ exports.bayarHutang = async (req, res) => {
 exports.getRiwayatCicilan = async (req, res) => {
   try {
     const { id } = req.params;
-    const [rows] = await db.execute('SELECT * FROM Riwayat_Cicilan_Hutang WHERE id_hutang = ? ORDER BY tanggal_bayar DESC', [id]);
+    const [rows] = await db.execute('SELECT * FROM riwayat_cicilan_hutang WHERE id_hutang = ? ORDER BY tanggal_bayar DESC', [id]);
     res.status(200).json(rows);
   } catch (error) {
     console.error(error);

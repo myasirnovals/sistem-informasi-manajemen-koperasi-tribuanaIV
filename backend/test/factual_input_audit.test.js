@@ -91,8 +91,8 @@ test('Factual Audit [Supplier Kontak]: terima 10-13 digit diawali 0; tolak <10, 
 test('Factual Audit [Barang]: terima harga/stok wajar; tolak harga/stok negatif & min_beli/isi_koli <= 0', async () => {
   const origExecute = db.execute;
   db.execute = async (sql) => {
-    if (sql.includes('SELECT id_barang FROM Barang WHERE barcode')) return [[]];
-    if (sql.includes('INSERT INTO Barang')) return [{ insertId: 55 }];
+    if (sql.includes('SELECT id_barang FROM barang WHERE barcode')) return [[]];
+    if (sql.includes('INSERT INTO barang')) return [{ insertId: 55 }];
     return [[]];
   };
 
@@ -148,7 +148,7 @@ test('Factual Audit [Barang]: terima harga/stok wajar; tolak harga/stok negatif 
 test('Factual Audit [Anggota]: validasi NRP wajar, jenis_anggota resmi (Militer/PNS/PPPK), & saldo >= 0', async () => {
   const origExecute = db.execute;
   db.execute = async (sql) => {
-    if (sql.includes('SELECT * FROM Anggota WHERE nrp = ?')) return [[{ nrp: '3112001', nama: 'Budi', pangkat: 'Serda' }]];
+    if (sql.includes('SELECT * FROM anggota WHERE nrp = ?')) return [[{ nrp: '3112001', nama: 'Budi', pangkat: 'Serda' }]];
     return [{ affectedRows: 1 }];
   };
 
@@ -198,7 +198,7 @@ test('Factual Audit [Anggota]: validasi NRP wajar, jenis_anggota resmi (Militer/
 test('Factual Audit [Pengguna]: tolak username berspasi/simbol & password < 6 karakter saat update', async () => {
   const origExecute = db.execute;
   db.execute = async (sql) => {
-    if (sql.includes('SELECT id_pengguna FROM Pengguna WHERE username')) return [[]];
+    if (sql.includes('SELECT id_pengguna FROM pengguna WHERE username')) return [[]];
     return [{ affectedRows: 1 }];
   };
 

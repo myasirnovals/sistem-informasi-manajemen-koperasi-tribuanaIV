@@ -7,7 +7,7 @@ async function migrateSHU() {
     
     // Add nrp column to Transaksi
     try {
-      await connection.query(`ALTER TABLE Transaksi ADD COLUMN nrp VARCHAR(50) NULL`);
+      await connection.query(`ALTER TABLE transaksi ADD COLUMN nrp VARCHAR(50) NULL`);
       console.log("Column nrp added to Transaksi.");
     } catch (e) {
       if (e.code === 'ER_DUP_FIELDNAME') {
@@ -17,12 +17,12 @@ async function migrateSHU() {
       }
     }
 
-    // Add Foreign Key from Transaksi(nrp) to Anggota(nrp)
+    // Add Foreign Key from transaksi(nrp) to Anggota(nrp)
     try {
       await connection.query(`
-        ALTER TABLE Transaksi
+        ALTER TABLE transaksi
         ADD CONSTRAINT fk_transaksi_anggota
-        FOREIGN KEY (nrp) REFERENCES Anggota(nrp)
+        FOREIGN KEY (nrp) REFERENCES anggota(nrp)
         ON DELETE SET NULL
       `);
       console.log("Foreign key fk_transaksi_anggota added.");

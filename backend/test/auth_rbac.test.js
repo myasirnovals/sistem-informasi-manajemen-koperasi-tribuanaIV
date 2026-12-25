@@ -99,8 +99,8 @@ test('authController.register [Positif & Negatif]: wajib lengkap 400, duplikat u
   // Positif: pendaftaran valid
   await withStubbedExecute(
     async (sql) => {
-      if (sql.includes('SELECT username FROM Pengguna')) return [[]];
-      if (sql.includes('INSERT INTO Pengguna')) return [{ insertId: 12 }];
+      if (sql.includes('SELECT username FROM pengguna')) return [[]];
+      if (sql.includes('INSERT INTO pengguna')) return [{ insertId: 12 }];
       throw new Error('Unexpected SQL: ' + sql);
     },
     async () => {

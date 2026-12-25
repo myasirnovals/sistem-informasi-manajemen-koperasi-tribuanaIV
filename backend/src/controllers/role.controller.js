@@ -3,7 +3,7 @@ const db = require('../config/db');
 // Get all roles
 const getAllRoles = async (req, res) => {
   try {
-    const [roles] = await db.execute('SELECT * FROM Role');
+    const [roles] = await db.execute('SELECT * FROM role');
     res.status(200).json(roles);
   } catch (error) {
     console.error('Error fetching roles:', error);
@@ -15,7 +15,7 @@ const getAllRoles = async (req, res) => {
 const getRoleById = async (req, res) => {
   try {
     const { id } = req.params;
-    const [rows] = await db.execute('SELECT * FROM Role WHERE id_role = ?', [id]);
+    const [rows] = await db.execute('SELECT * FROM role WHERE id_role = ?', [id]);
     const role = rows[0];
     
     if (!role) {
@@ -39,7 +39,7 @@ const createRole = async (req, res) => {
     }
 
     const [result] = await db.execute(
-      'INSERT INTO Role (nama_role, deskripsi) VALUES (?, ?)',
+      'INSERT INTO role (nama_role, deskripsi) VALUES (?, ?)',
       [nama_role, deskripsi || null]
     );
 
@@ -64,7 +64,7 @@ const updateRole = async (req, res) => {
     }
 
     const [result] = await db.execute(
-      'UPDATE Role SET nama_role = ?, deskripsi = ? WHERE id_role = ?',
+      'UPDATE role SET nama_role = ?, deskripsi = ? WHERE id_role = ?',
       [nama_role, deskripsi || null, id]
     );
 
@@ -84,7 +84,7 @@ const deleteRole = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const [result] = await db.execute('DELETE FROM Role WHERE id_role = ?', [id]);
+    const [result] = await db.execute('DELETE FROM role WHERE id_role = ?', [id]);
 
     if (result.affectedRows === 0) {
       return res.status(404).json({ message: 'Role (peran) tidak ditemukan' });

@@ -60,7 +60,7 @@ const createTransaksi = async (req, res) => {
     const waktu_transaksi = new Date();
 
     const [transaksiResult] = await connection.execute(
-      'INSERT INTO Transaksi (waktu_transaksi, total_bayar, dibayar_voucher, jenis_transaksi, id_pengguna, nrp, metode_pembayaran) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO transaksi (waktu_transaksi, total_bayar, dibayar_voucher, jenis_transaksi, id_pengguna, nrp, metode_pembayaran) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [waktu_transaksi, total_bayar || 0, 0, jenis_transaksi, id_pengguna, nrp || null, paymentMethod]
     );
 
@@ -80,7 +80,7 @@ const createTransaksi = async (req, res) => {
         throw createValidationError(`Diskon untuk barang ID ${id_barang} tidak valid`);
       }
 
-      const [barangRows] = await connection.execute('SELECT * FROM Barang WHERE id_barang = ? FOR UPDATE', [id_barang]);
+      const [barangRows] = await connection.execute('SELECT * FROM barang WHERE id_barang = ? FOR UPDATE', [id_barang]);
       if (barangRows.length === 0) {
         throw createValidationError(`Barang dengan ID ${id_barang} tidak ditemukan`);
       }
@@ -103,7 +103,7 @@ const createTransaksi = async (req, res) => {
         calculatedKeuntungan += (subtotal - modal_awal);
 
         await connection.execute(
-          'UPDATE Barang SET stok_swalayan = stok_swalayan - ? WHERE id_barang = ?',
+          'UPDATE barang SET stok_swalayan = stok_swalayan - ? WHERE id_barang = ?',
           [qtyNum, id_barang]
         );
       } else if (jenis_transaksi === 'Grosir') {
@@ -119,7 +119,7 @@ const createTransaksi = async (req, res) => {
         calculatedKeuntungan += (subtotal - modal_awal);
 
         await connection.execute(
-          'UPDATE Barang SET stok_grosir = stok_grosir - ? WHERE id_barang = ?',
+          'UPDATE barang SET stok_grosir = stok_grosir - ? WHERE id_barang = ?',
           [qtyNum, id_barang]
         );
       }
@@ -142,7 +142,7 @@ const createTransaksi = async (req, res) => {
         throw createValidationError(`Nominal voucher (${voucherAmount}) melebihi total belanja (${calculatedTotal}).`);
       }
 
-      const [anggotaRows] = await connection.execute('SELECT * FROM Anggota WHERE nrp = ? FOR UPDATE', [nrp]);
+      const [anggotaRows] = await connection.execute('SELECT * FROM anggota WHERE nrp = ? FOR UPDATE', [nrp]);
       if (anggotaRows.length === 0) throw createValidationError('Anggota tidak ditemukan.');
 
       const anggota = anggotaRows[0];
@@ -152,18 +152,18 @@ const createTransaksi = async (req, res) => {
 
       // Potong saldo anggota
       await connection.execute(
-        'UPDATE Anggota SET saldo_voucher = saldo_voucher - ? WHERE nrp = ?',
+        'UPDATE anggota SET saldo_voucher = saldo_voucher - ? WHERE nrp = ?',
         [voucherAmount, nrp]
       );
     }
 
     await connection.execute(
-      'UPDATE Transaksi SET total_bayar = ?, total_keuntungan = ?, dibayar_voucher = ? WHERE id_transaksi = ?',
+      'UPDATE transaksi SET total_bayar = ?, total_keuntungan = ?, dibayar_voucher = ? WHERE id_transaksi = ?',
       [calculatedTotal, calculatedKeuntungan, voucherAmount, id_transaksi]
     );
 
     await connection.execute(
-      `INSERT INTO Jurnal_Akuntansi (keterangan, akun_debit, akun_kredit, nominal, id_transaksi_referensi, jenis_referensi) 
+      `INSERT INTO jurnal_akuntansi (keterangan, akun_debit, akun_kredit, nominal, id_transaksi_referensi, jenis_referensi) 
        VALUES (?, 'Kas', 'Penjualan', ?, ?, 'Penjualan')`,
       [`Penjualan ${jenis_transaksi} ID ${id_transaksi}`, calculatedTotal, id_transaksi]
     );
@@ -197,9 +197,9 @@ const getTransaksi = async (req, res) => {
   try {
     const [transaksi] = await db.execute(`
       SELECT t.*, p.nama_pengguna as nama_kasir, a.nama as nama_anggota 
-      FROM Transaksi t 
-      LEFT JOIN Pengguna p ON t.id_pengguna = p.id_pengguna
-      LEFT JOIN Anggota a ON t.nrp = a.nrp
+      FROM transaksi t 
+      LEFT JOIN pengguna p ON t.id_pengguna = p.id_pengguna
+      LEFT JOIN anggota a ON t.nrp = a.nrp
       ORDER BY t.waktu_transaksi DESC
     `);
     res.status(200).json(transaksi);
@@ -217,9 +217,9 @@ const getTransaksiById = async (req, res) => {
     // Get header
     const [transaksiRows] = await db.execute(`
       SELECT t.*, p.nama_pengguna as nama_kasir, a.nama as nama_anggota 
-      FROM Transaksi t 
-      LEFT JOIN Pengguna p ON t.id_pengguna = p.id_pengguna
-      LEFT JOIN Anggota a ON t.nrp = a.nrp
+      FROM transaksi t 
+      LEFT JOIN pengguna p ON t.id_pengguna = p.id_pengguna
+      LEFT JOIN anggota a ON t.nrp = a.nrp
       WHERE t.id_transaksi = ?
     `, [id]);
 
@@ -231,7 +231,7 @@ const getTransaksiById = async (req, res) => {
     const [details] = await db.execute(`
       SELECT dt.*, COALESCE(b.nama_barang, dt.snapshot_nama_barang) as nama_barang, b.barcode, b.satuan_swalayan, b.satuan_grosir 
       FROM detail_transaksi dt
-      LEFT JOIN Barang b ON dt.id_barang = b.id_barang
+      LEFT JOIN barang b ON dt.id_barang = b.id_barang
       WHERE dt.id_transaksi = ?
     `, [id]);
 

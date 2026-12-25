@@ -7,10 +7,10 @@ async function seedData() {
     console.log('Menghapus data lama...');
     await db.execute('SET FOREIGN_KEY_CHECKS = 0');
     await db.execute('TRUNCATE TABLE detail_transaksi');
-    await db.execute('TRUNCATE TABLE Transaksi');
-    await db.execute('TRUNCATE TABLE Detail_Pembelian');
-    await db.execute('TRUNCATE TABLE Pembelian');
-    await db.execute('TRUNCATE TABLE Barang');
+    await db.execute('TRUNCATE TABLE transaksi');
+    await db.execute('TRUNCATE TABLE detail_pembelian');
+    await db.execute('TRUNCATE TABLE pembelian');
+    await db.execute('TRUNCATE TABLE barang');
     await db.execute('SET FOREIGN_KEY_CHECKS = 1');
     console.log('Data lama berhasil dihapus.');
 
@@ -41,7 +41,7 @@ async function seedData() {
       const stok_minimal = 10;
       
       const query = `
-        INSERT INTO Barang (
+        INSERT INTO barang (
           nama_barang, golongan, barcode,
           harga_beli, harga_swalayan, harga_grosir,
           stok_swalayan, stok_grosir, stok_minimal,
@@ -59,17 +59,17 @@ async function seedData() {
     console.log(`✅ Berhasil membuat ${realisticItems.length} Barang realistis`);
 
     // GET ALL BARANG to use in transactions
-    const [barangRows] = await db.execute('SELECT * FROM Barang');
+    const [barangRows] = await db.execute('SELECT * FROM barang');
     
     // GET ALL PENGGUNA to assign cashiers
-    const [penggunaRows] = await db.execute('SELECT id_pengguna FROM Pengguna');
+    const [penggunaRows] = await db.execute('SELECT id_pengguna FROM pengguna');
     const penggunaIds = penggunaRows.map(p => p.id_pengguna);
     if (penggunaIds.length === 0) {
         penggunaIds.push(1);
     }
 
     // GET ALL ANGGOTA to assign nrp to credit transactions
-    const [anggotaRows] = await db.execute('SELECT nrp FROM Anggota');
+    const [anggotaRows] = await db.execute('SELECT nrp FROM anggota');
     const anggotaNrps = anggotaRows.map(a => a.nrp);
     
     // 2. DUMMY TRANSAKSI
@@ -135,18 +135,18 @@ async function seedData() {
       }
       
       const insertTrxQuery = `
-        INSERT INTO Transaksi (waktu_transaksi, total_bayar, jenis_transaksi, id_pengguna, metode_pembayaran, nrp)
+        INSERT INTO transaksi (waktu_transaksi, total_bayar, jenis_transaksi, id_pengguna, metode_pembayaran, nrp)
         VALUES (?, ?, ?, ?, ?, ?)
       `;
       const [trxResult] = await db.execute(insertTrxQuery, [mysqlDate, total_bayar, jenis_transaksi, kasirId, metode_pembayaran, nrp]);
       const id_transaksi = trxResult.insertId;
       
       // Update keuntungan later or we can alter table to add total_keuntungan if it's there
-      // Wait, is total_keuntungan in the db? The controller does `UPDATE Transaksi SET total_bayar = ?, total_keuntungan = ?` 
+      // Wait, is total_keuntungan in the db? The controller does `UPDATE transaksi SET total_bayar = ?, total_keuntungan = ?` 
       // Let's assume total_keuntungan is in the Transaksi table since it's in the controller logic.
       // Wait, let's just run an update query.
       try {
-          await db.execute('UPDATE Transaksi SET total_keuntungan = ? WHERE id_transaksi = ?', [total_keuntungan, id_transaksi]);
+          await db.execute('UPDATE transaksi SET total_keuntungan = ? WHERE id_transaksi = ?', [total_keuntungan, id_transaksi]);
       } catch(err) {
           // Ignore if total_keuntungan column doesn't exist
       }

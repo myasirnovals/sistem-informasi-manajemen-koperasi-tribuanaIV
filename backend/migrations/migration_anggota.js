@@ -6,7 +6,7 @@ async function runMigration() {
     console.log("Memulai pembuatan tabel Anggota...");
     
     await connection.query(`
-      CREATE TABLE IF NOT EXISTS Anggota (
+      CREATE TABLE IF NOT EXISTS anggota (
         nrp VARCHAR(50) PRIMARY KEY,
         nama VARCHAR(255) NOT NULL,
         pangkat VARCHAR(100) NOT NULL,

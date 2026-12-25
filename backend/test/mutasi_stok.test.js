@@ -50,7 +50,7 @@ test('BDD mutasiBarang: memindahkan stok gudang ke Swalayan/Grosir secara atomik
     },
     async execute(sql, params) {
       executed.push({ sql, params });
-      if (sql.includes('FROM Barang') && sql.includes('FOR UPDATE')) {
+      if (sql.includes('FROM barang') && sql.includes('FOR UPDATE')) {
         return [[
           {
             id_barang: 5,
@@ -64,7 +64,7 @@ test('BDD mutasiBarang: memindahkan stok gudang ke Swalayan/Grosir secara atomik
           }
         ]];
       }
-      if (sql.includes('UPDATE Barang SET stok_gudang')) {
+      if (sql.includes('UPDATE barang SET stok_gudang')) {
         return [{ affectedRows: 1 }];
       }
       if (sql.includes('INSERT INTO mutasi_stok')) {
@@ -95,7 +95,7 @@ test('BDD mutasiBarang: memindahkan stok gudang ke Swalayan/Grosir secara atomik
       assert.equal(res.body.bukti_mutasi.stok_tujuan_sesudah, 32);
       assert.equal(res.body.bukti_mutasi.tujuan, 'Swalayan');
 
-      const updateCall = executed.find((e) => e.sql.includes('UPDATE Barang SET stok_gudang'));
+      const updateCall = executed.find((e) => e.sql.includes('UPDATE barang SET stok_gudang'));
       assert.deepEqual(updateCall.params, [30, 32, 5]);
     }
   );

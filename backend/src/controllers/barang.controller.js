@@ -27,7 +27,7 @@ const getAllBarang = async (req, res) => {
     
     // If no pagination params are provided, return all (backward compatibility for dropdowns) but limit to 30 to prevent lag
     if (!page && !limit && !search && !kategori && !stok_menipis && !tipe && !ada_stok_gudang) {
-      const [barang] = await db.execute('SELECT * FROM Barang WHERE is_active = 1 ORDER BY id_barang DESC LIMIT 30');
+      const [barang] = await db.execute('SELECT * FROM barang WHERE is_active = 1 ORDER BY id_barang DESC LIMIT 30');
       return res.status(200).json(barang);
     }
 
@@ -35,8 +35,8 @@ const getAllBarang = async (req, res) => {
     const limitNum = parseInt(limit) || 30;
     const offset = (pageNum - 1) * limitNum;
 
-    let query = 'SELECT * FROM Barang WHERE is_active = 1';
-    let countQuery = 'SELECT COUNT(*) as total FROM Barang WHERE is_active = 1';
+    let query = 'SELECT * FROM barang WHERE is_active = 1';
+    let countQuery = 'SELECT COUNT(*) as total FROM barang WHERE is_active = 1';
     const queryParams = [];
 
     if (search) {
@@ -95,7 +95,7 @@ const getAllBarang = async (req, res) => {
 const getBarangById = async (req, res) => {
   try {
     const { id } = req.params;
-    const [rows] = await db.execute('SELECT * FROM Barang WHERE id_barang = ? AND is_active = 1', [id]);
+    const [rows] = await db.execute('SELECT * FROM barang WHERE id_barang = ? AND is_active = 1', [id]);
     const barang = rows[0];
 
     if (!barang) {
@@ -206,14 +206,14 @@ const createBarang = async (req, res) => {
 
     // Check for existing barcode
     if (barcode) {
-      const [existingRows] = await db.execute('SELECT id_barang FROM Barang WHERE barcode = ? AND id_supplier <=> ? AND is_active = 1', [barcode, id_supplier || null]);
+      const [existingRows] = await db.execute('SELECT id_barang FROM barang WHERE barcode = ? AND id_supplier <=> ? AND is_active = 1', [barcode, id_supplier || null]);
       if (existingRows.length > 0) {
         return res.status(400).json({ message: 'Kombinasi Barcode dan Supplier sudah terdaftar' });
       }
     }
 
     const [result] = await db.execute(
-      `INSERT INTO Barang (
+      `INSERT INTO barang (
         nama_barang, golongan, barcode, 
         harga_beli, harga_swalayan, harga_grosir, 
         stok_swalayan, stok_grosir, stok_minimal, 
@@ -250,7 +250,7 @@ const updateBarang = async (req, res) => {
     const { id } = req.params;
 
     // Get existing data
-    const [existing] = await db.execute('SELECT * FROM Barang WHERE id_barang = ?', [id]);
+    const [existing] = await db.execute('SELECT * FROM barang WHERE id_barang = ?', [id]);
     if (existing.length === 0) {
       return res.status(404).json({ message: 'Barang tidak ditemukan' });
     }
@@ -292,14 +292,14 @@ const updateBarang = async (req, res) => {
 
     // Check if new barcode clashes with another existing record
     if (barcode) {
-      const [existingRows] = await db.execute('SELECT id_barang FROM Barang WHERE barcode = ? AND id_supplier <=> ? AND id_barang != ? AND is_active = 1', [barcode, id_supplier || null, id]);
+      const [existingRows] = await db.execute('SELECT id_barang FROM barang WHERE barcode = ? AND id_supplier <=> ? AND id_barang != ? AND is_active = 1', [barcode, id_supplier || null, id]);
       if (existingRows.length > 0) {
         return res.status(400).json({ message: 'Kombinasi Barcode dan Supplier ini sudah ada' });
       }
     }
 
     const [result] = await db.execute(
-      `UPDATE Barang SET 
+      `UPDATE barang SET 
         nama_barang = ?, golongan = ?, barcode = ?, 
         harga_beli = ?, harga_swalayan = ?, harga_grosir = ?, 
         stok_swalayan = ?, stok_grosir = ?, stok_minimal = ?, 
@@ -332,7 +332,7 @@ const deleteBarang = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const [result] = await db.execute('DELETE FROM Barang WHERE id_barang = ?', [id]);
+    const [result] = await db.execute('DELETE FROM barang WHERE id_barang = ?', [id]);
 
     if (result.affectedRows === 0) {
       return res.status(404).json({ message: 'Barang tidak ditemukan' });
@@ -372,7 +372,7 @@ const mutasiBarang = async (req, res) => {
 
     const [rows] = await connection.execute(
       `SELECT id_barang, nama_barang, barcode, stok_gudang, stok_swalayan, stok_grosir, satuan_swalayan, satuan_grosir
-       FROM Barang
+       FROM barang
        WHERE id_barang = ? AND is_active = 1
        FOR UPDATE`,
       [barangIdNum]
@@ -398,7 +398,7 @@ const mutasiBarang = async (req, res) => {
     const stokTujuanSesudah = stokTujuanSebelum + jumlahNum;
 
     await connection.execute(
-      `UPDATE Barang SET stok_gudang = ?, ${kolomTujuan} = ? WHERE id_barang = ?`,
+      `UPDATE barang SET stok_gudang = ?, ${kolomTujuan} = ? WHERE id_barang = ?`,
       [stokGudangSesudah, stokTujuanSesudah, barangIdNum]
     );
 
@@ -563,7 +563,7 @@ const getMutasiById = async (req, res) => {
 const getBarangBelumDiset = async (req, res) => {
   try {
     // Barang yang ada di gudang tapi belum diset harga swalayan atau barcode
-    const [rows] = await db.execute('SELECT * FROM Barang WHERE stok_gudang > 0 AND (harga_swalayan = 0 OR barcode IS NULL)');
+    const [rows] = await db.execute('SELECT * FROM barang WHERE stok_gudang > 0 AND (harga_swalayan = 0 OR barcode IS NULL)');
     res.status(200).json(rows);
   } catch (error) {
     console.error('Error fetching barang belum diset:', error);
@@ -575,7 +575,7 @@ const getRiwayatPembelianBarang = async (req, res) => {
     const { id } = req.params;
     
     // Check if barang exists
-    const [barangRows] = await db.execute('SELECT nama_barang FROM Barang WHERE id_barang = ?', [id]);
+    const [barangRows] = await db.execute('SELECT nama_barang FROM barang WHERE id_barang = ?', [id]);
     if (barangRows.length === 0) {
       return res.status(404).json({ message: 'Barang tidak ditemukan' });
     }

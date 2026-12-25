@@ -57,10 +57,10 @@ test('auth.routes /reset-password: wajib terproteksi verifyToken dan menolak non
   await withStubbedDb(
     {
       executeImpl: async (sql) => {
-        if (sql.includes('FROM Role WHERE id_role')) {
+        if (sql.includes('FROM role WHERE id_role')) {
           return [[{ nama_role: 'Kasir Swalayan' }]];
         }
-        if (sql.includes('FROM Pengguna WHERE username')) {
+        if (sql.includes('FROM pengguna WHERE username')) {
           return [[{ id_pengguna: 1, username: 'admin', password: userPassHash }]];
         }
         throw new Error('Unexpected SQL: ' + sql);
@@ -109,7 +109,7 @@ test('transaksi.controller createTransaksi: menolak quantity <= 0 dan menyimpan 
     },
     release() {},
     async execute(sql) {
-      if (sql.includes('INSERT INTO Transaksi')) {
+      if (sql.includes('INSERT INTO transaksi')) {
         return [{ insertId: 1 }];
       }
       throw new Error('Unexpected SQL: ' + sql);
@@ -147,7 +147,7 @@ test('hutang.controller bayarHutang: mengonversi string DECIMAL sisa_hutang deng
     async rollback() {},
     release() {},
     async execute(sql, params) {
-      if (sql.includes('FROM Hutang_Supplier')) {
+      if (sql.includes('FROM hutang_supplier')) {
         return [[{ id_hutang: 1, id_pembelian: 5, sisa_hutang: '150000.00' }]];
       }
       updates.push({ sql, params });
@@ -166,7 +166,7 @@ test('hutang.controller bayarHutang: mengonversi string DECIMAL sisa_hutang deng
       assert.equal(res.statusCode, 200);
       assert.equal(res.body.sisa_hutang, 0);
       assert.equal(committed, true);
-      assert.equal(updates.some((u) => u.sql.includes('UPDATE Pembelian SET status_pembayaran')), true);
+      assert.equal(updates.some((u) => u.sql.includes('UPDATE pembelian SET status_pembayaran')), true);
     }
   );
 });
