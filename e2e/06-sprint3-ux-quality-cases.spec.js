@@ -88,7 +88,6 @@ test.describe('Sprint 3 Test Cases (Visual Responsive, Modal Mobile, & Error UX)
   });
 
   test('TC-S3-03: Backend controller tidak boleh mengembalikan error.message mentah (callback DB/JS) ke respon HTTP 500 user', async () => {
-    test.fail(true, 'Sprint 3 Dev Ticket: barang.controller, pembelian.controller, supplier.controller, dan transaksi.controller masih mengirim raw error.message ke user.');
     const ctrlDir = path.join(REPO_ROOT, 'backend', 'src', 'controllers');
     const files = fs.readdirSync(ctrlDir).filter((f) => f.endsWith('.js'));
     const leaks = [];

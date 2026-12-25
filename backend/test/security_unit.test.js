@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 
@@ -561,6 +563,23 @@ test('pembelian & transaksi [Issue #38]: error DB tak terduga mengembalikan 500 
     assert.equal(rPo.statusCode, 500);
     assert.equal(rPo.body.message.includes('ECONNRESET'), false);
   });
+});
+
+test('controller static audit [TC-S3-03 / Issue #38]: seluruh controller tidak membocorkan error.message pada HTTP 500 dan selalu memakai key message', () => {
+  const ctrlDir = path.resolve(__dirname, '../src/controllers');
+  const files = fs.readdirSync(ctrlDir).filter((f) => f.endsWith('.js'));
+  const leaks = [];
+
+  for (const file of files) {
+    const lines = fs.readFileSync(path.join(ctrlDir, file), 'utf-8').split(/\r?\n/);
+    lines.forEach((line, idx) => {
+      if (/res\.status\(500\)\.json\([^)]*(error|err)\.message/.test(line) || /res\.status\(500\)\.json\(\s*\{\s*error\s*:/.test(line)) {
+        leaks.push(`${file}:${idx + 1} -> ${line.trim()}`);
+      }
+    });
+  }
+
+  assert.deepEqual(leaks, []);
 });
 
 test('pembelianController.createPembelian [Issue #32]: menolak jumlah <= 0, harga_satuan < 0, dan jatuh_tempo lampau (400)', async () => {
