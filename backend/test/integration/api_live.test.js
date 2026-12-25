@@ -77,6 +77,7 @@ test.after(async () => {
     if (ctx.supplierId) {
       await db.execute('DELETE FROM supplier WHERE id_supplier = ?', [ctx.supplierId]);
     }
+    await db.execute('DELETE FROM klaim_voucher_bulanan WHERE nrp = ?', [ctx.nrp]);
     await db.execute('DELETE FROM anggota WHERE nrp = ?', [ctx.nrp]);
   } catch (err) {
     console.warn('Cleanup warning:', err.message);
@@ -360,4 +361,54 @@ test('IT-11 [Positif & Negatif Laporan & SHU]: Bulanan 1-31, Tahunan 12 bulan, S
   const resNrp = await apiRequest('GET', `/laporan/riwayat-belanja-anggota?nrp=${ctx.nrp}&tahun=2026`, { cookie: ctx.adminCookie });
   assert.equal(resNrp.status, 200);
   assert.equal(resNrp.data.data[0].nrp, ctx.nrp);
+});
+
+test('IT-12 [Positif & Negatif US-18 Loket Voucher & Aturan Kasir]: klaim multi-bulan, tolak double-claim, & tolak voucher di Grosir', async () => {
+  const tahun = 2026;
+  const resLoketAwal = await apiRequest('GET', `/voucher/loket/${ctx.nrp}?tahun=${tahun}`, { cookie: ctx.kasirCookie });
+  assert.equal(resLoketAwal.status, 200);
+  assert.equal(resLoketAwal.data.daftar_bulan.length, 12);
+  assert.equal(resLoketAwal.data.ringkasan.jumlah_bulan_tersimpan, 12);
+
+  const resKlaim = await apiRequest('POST', '/voucher/loket/klaim', {
+    cookie: ctx.kasirCookie,
+    body: { nrp: ctx.nrp, tahun, bulan_list: [1, 2], keterangan: 'QA Loket Klaim' }
+  });
+  assert.equal(resKlaim.status, 201);
+  assert.ok(String(resKlaim.data.data.kode_klaim).startsWith('KLM-'));
+  assert.deepEqual(resKlaim.data.data.bulan_list, [1, 2]);
+
+  const resLoketSetelah = await apiRequest('GET', `/voucher/loket/${ctx.nrp}?tahun=${tahun}`, { cookie: ctx.kasirCookie });
+  assert.equal(resLoketSetelah.status, 200);
+  assert.equal(resLoketSetelah.data.daftar_bulan[0].status, 'Sudah Diambil');
+  assert.equal(resLoketSetelah.data.daftar_bulan[1].status, 'Sudah Diambil');
+  assert.equal(resLoketSetelah.data.daftar_bulan[2].status, 'Tersimpan');
+  assert.equal(resLoketSetelah.data.ringkasan.jumlah_bulan_diambil, 2);
+  assert.equal(resLoketSetelah.data.ringkasan.jumlah_bulan_tersimpan, 10);
+
+  // Negatif: klaim ganda untuk bulan yang sama -> 400
+  const resDupKlaim = await apiRequest('POST', '/voucher/loket/klaim', {
+    cookie: ctx.kasirCookie,
+    body: { nrp: ctx.nrp, tahun, bulan_list: [2] }
+  });
+  assert.equal(resDupKlaim.status, 400);
+
+  // Positif: endpoint rekap daftar anggota loket
+  const resList = await apiRequest('GET', `/voucher/loket?tahun=${tahun}&search=${ctx.nrp}`, { cookie: ctx.adminCookie });
+  assert.equal(resList.status, 200);
+  assert.ok(resList.data.data.some((row) => row.nrp === ctx.nrp && row.jumlah_bulan_diambil === 2));
+
+  // Negatif: penggunaan voucher (> 0) di Kasir Grosir ditolak 400
+  const resGrosirVoucher = await apiRequest('POST', '/transaksi', {
+    cookie: ctx.kasirCookie,
+    body: {
+      jenis_transaksi: 'Grosir',
+      nrp: ctx.nrp,
+      nominal_voucher: 50000,
+      metode_pembayaran: 'Tunai',
+      items: [{ id_barang: ctx.barangId1, quantity: 1 }]
+    }
+  });
+  assert.equal(resGrosirVoucher.status, 400);
+  assert.match(resGrosirVoucher.data.message, /hanya berlaku di unit Kasir Swalayan/i);
 });
