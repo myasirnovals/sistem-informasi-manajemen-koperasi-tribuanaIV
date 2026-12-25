@@ -149,7 +149,10 @@ const deleteUser = async (req, res) => {
   } catch (error) {
     // If user has related transactions, this will fail due to foreign key constraints
     console.error('Error deleting user:', error);
-    res.status(500).json({ message: 'Gagal menghapus pengguna. Make sure user has no related transactions.' });
+    if (error.code === 'ER_ROW_IS_REFERENCED_2') {
+      return res.status(400).json({ message: 'Pengguna tidak dapat dihapus karena masih memiliki riwayat transaksi terkait.' });
+    }
+    res.status(500).json({ message: 'Gagal menghapus pengguna. Pastikan pengguna tidak memiliki riwayat transaksi terkait.' });
   }
 };
 
