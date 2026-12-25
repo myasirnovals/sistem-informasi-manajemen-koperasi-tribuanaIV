@@ -161,12 +161,18 @@ const createBarang = async (req, res) => {
     );
 
     res.status(201).json({
-      message: 'Barang created successfully',
+      message: 'Barang berhasil ditambahkan',
       id_barang: result.insertId
     });
   } catch (error) {
     console.error('Error creating barang:', error);
-    res.status(500).json({ message: 'Terjadi kesalahan pada server internal: ' + error.message });
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ message: 'Data barang duplikat. Barcode atau kombinasi supplier sudah terdaftar.' });
+    }
+    if (error.code === 'ER_NO_REFERENCED_ROW_2') {
+      return res.status(400).json({ message: 'Supplier yang dipilih tidak ditemukan.' });
+    }
+    res.status(500).json({ message: 'Terjadi kesalahan pada server saat menyimpan data barang.' });
   }
 };
 
@@ -231,7 +237,13 @@ const updateBarang = async (req, res) => {
     res.status(200).json({ message: 'Barang berhasil diperbarui' });
   } catch (error) {
     console.error('Error updating barang:', error);
-    res.status(500).json({ message: 'Terjadi kesalahan pada server internal: ' + error.message });
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ message: 'Data barang duplikat. Barcode atau kombinasi supplier sudah digunakan.' });
+    }
+    if (error.code === 'ER_NO_REFERENCED_ROW_2') {
+      return res.status(400).json({ message: 'Supplier yang dipilih tidak ditemukan.' });
+    }
+    res.status(500).json({ message: 'Terjadi kesalahan pada server saat memperbarui data barang.' });
   }
 };
 

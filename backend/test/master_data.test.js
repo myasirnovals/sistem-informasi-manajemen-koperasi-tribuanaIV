@@ -139,6 +139,31 @@ test('supplierController [Positif & Negatif]: validasi nama 400, create 201, upd
   });
 });
 
+test('barangController & supplierController [Issue #38]: HTTP 500 tidak membocorkan error.message SQL/JS mentah dan selalu memakai key message', async () => {
+  await withStubbedDb(
+    {
+      executeImpl: async (sql) => {
+        if (sql.includes('SELECT id_barang FROM Barang')) return [[]];
+        throw new Error("ER_INTERNAL_LEAK: column 'secret_col' unknown in field list");
+      }
+    },
+    async () => {
+      const resBrg = createMockRes();
+      await barangController.createBarang({ body: { nama_barang: 'Teh Kotak', barcode: '899111' } }, resBrg);
+      assert.equal(resBrg.statusCode, 500);
+      assert.equal(typeof resBrg.body.message, 'string');
+      assert.equal(resBrg.body.message.includes('ER_INTERNAL_LEAK'), false);
+
+      const resSup = createMockRes();
+      await supplierController.getAllSuppliers({ query: {} }, resSup);
+      assert.equal(resSup.statusCode, 500);
+      assert.equal(resSup.body.error, undefined);
+      assert.equal(typeof resSup.body.message, 'string');
+      assert.equal(resSup.body.message.includes('ER_INTERNAL_LEAK'), false);
+    }
+  );
+});
+
 test('anggotaController [Positif & Negatif]: create valid/duplikat, dan importAnggotaBatch upsert aman saldo voucher', async () => {
   // Negatif: NRP/nama/pangkat kosong
   const resBad = createMockRes();
