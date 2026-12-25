@@ -109,6 +109,62 @@ const getBarangById = async (req, res) => {
   }
 };
 
+const HTML_TAG_PATTERN = /[<>]/;
+
+const validateBarangNumericField = (value, label, minValue = 0) => {
+  if (value === undefined || value === null || value === '') return { valid: true };
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < minValue) {
+    return {
+      valid: false,
+      message: minValue > 0
+        ? `${label} harus berupa angka minimal ${minValue}`
+        : `${label} tidak boleh bernilai negatif`
+    };
+  }
+  return { valid: true, value: num };
+};
+
+const validateBarangPayload = ({
+  nama_barang,
+  harga_beli,
+  harga_swalayan,
+  harga_grosir,
+  stok_swalayan,
+  stok_grosir,
+  stok_minimal,
+  stok_gudang,
+  min_beli,
+  isi_koli
+}) => {
+  const cleanNama = nama_barang !== undefined && nama_barang !== null ? String(nama_barang).trim() : '';
+  if (!cleanNama) {
+    return 'Nama barang wajib diisi';
+  }
+  if (HTML_TAG_PATTERN.test(cleanNama)) {
+    return 'Nama barang tidak boleh mengandung tag HTML atau skrip';
+  }
+
+  const checks = [
+    [harga_beli, 'Harga beli', 0],
+    [harga_swalayan, 'Harga jual swalayan', 0],
+    [harga_grosir, 'Harga jual grosir', 0],
+    [stok_swalayan, 'Stok swalayan', 0],
+    [stok_grosir, 'Stok grosir', 0],
+    [stok_minimal, 'Stok minimal', 0],
+    [stok_gudang, 'Stok gudang', 0],
+    [min_beli, 'Minimal pembelian', 1],
+    [isi_koli, 'Isi koli', 1]
+  ];
+
+  for (const [val, label, minVal] of checks) {
+    const resCheck = validateBarangNumericField(val, label, minVal);
+    if (!resCheck.valid) return resCheck.message;
+  }
+
+  return null;
+};
+
 // Create new barang
 const createBarang = async (req, res) => {
   try {
@@ -131,9 +187,21 @@ const createBarang = async (req, res) => {
       isi_koli
     } = req.body;
 
-    // Basic validation
-    if (!nama_barang) {
-      return res.status(400).json({ message: 'Nama barang wajib diisi' });
+    // Basic & factual numeric validation
+    const validationError = validateBarangPayload({
+      nama_barang,
+      harga_beli,
+      harga_swalayan,
+      harga_grosir,
+      stok_swalayan,
+      stok_grosir,
+      stok_minimal,
+      stok_gudang,
+      min_beli,
+      isi_koli
+    });
+    if (validationError) {
+      return res.status(400).json({ message: validationError });
     }
 
     // Check for existing barcode
@@ -204,8 +272,20 @@ const updateBarang = async (req, res) => {
     const min_beli = req.body.min_beli !== undefined ? req.body.min_beli : curr.min_beli;
     const isi_koli = req.body.isi_koli !== undefined ? req.body.isi_koli : curr.isi_koli;
 
-    if (!nama_barang) {
-      return res.status(400).json({ message: 'Nama barang wajib diisi' });
+    const validationError = validateBarangPayload({
+      nama_barang,
+      harga_beli,
+      harga_swalayan,
+      harga_grosir,
+      stok_swalayan,
+      stok_grosir,
+      stok_minimal,
+      stok_gudang,
+      min_beli,
+      isi_koli
+    });
+    if (validationError) {
+      return res.status(400).json({ message: validationError });
     }
 
     const id_supplier = req.body.id_supplier !== undefined ? req.body.id_supplier : curr.id_supplier;
