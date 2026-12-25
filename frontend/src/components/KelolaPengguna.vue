@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue';
 import api from '../services/api';
 import { isSupervisorEligibleRole } from '../utils/voidCart';
+import { validatePenggunaForm } from '../utils/factualValidation';
 
 // ==========================================
 // STATE & API: Database Pengguna
@@ -155,11 +156,18 @@ const tutupModal = () => {
 };
 
 const simpanPengguna = async () => {
+  const isEdit = modalMode.value === 'edit';
+  const check = validatePenggunaForm(formPengguna.value, { isEdit });
+  if (!check.valid) {
+    tampilkanNotif('Validasi Gagal', check.message);
+    return;
+  }
+
   try {
-    if (modalMode.value === 'tambah') {
-      await api.post('/auth/register', formPengguna.value);
+    if (!isEdit) {
+      await api.post('/auth/register', check.data);
     } else {
-      const payload = { ...formPengguna.value };
+      const payload = { ...check.data };
       if (!payload.password) delete payload.password; // Don't send empty password
       await api.put(`/users/${idSedangDiedit.value}`, payload);
     }
@@ -201,19 +209,19 @@ const konfirmasiHapus = async () => {
   <main class="flex-1 flex flex-col h-full w-full bg-slate-50 overflow-hidden relative">
     
     <!-- HEADER -->
-    <header class="px-8 py-6 border-b border-slate-200 flex justify-between items-center flex-shrink-0 bg-white">
+    <header class="px-4 sm:px-8 py-4 sm:py-6 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 flex-shrink-0 bg-white">
       <div>
-        <h1 class="text-2xl font-bold text-slate-800">Kelola Pengguna</h1>
-        <p class="text-sm text-slate-500 mt-1">Manajemen akses, peran, dan data staf Koperasi Tribuana IV.</p>
+        <h1 class="text-xl sm:text-2xl font-bold text-slate-800">Kelola Pengguna</h1>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1">Manajemen akses, peran, dan data staf Koperasi Tribuana IV.</p>
       </div>
-      <button @click="bukaModalTambah" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-md shadow-sm transition-colors flex items-center gap-2">
+      <button @click="bukaModalTambah" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-md shadow-sm transition-colors flex items-center gap-2 text-sm whitespace-nowrap flex-shrink-0">
         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg>
         Tambah Pengguna
       </button>
     </header>
 
     <!-- TOOLBAR PENCARIAN -->
-    <div class="px-8 py-4 border-b border-slate-100 flex gap-4 bg-slate-50 flex-shrink-0">
+    <div class="px-4 sm:px-8 py-4 border-b border-slate-100 flex gap-4 bg-slate-50 flex-shrink-0">
       <div class="relative w-full max-w-md">
         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 absolute left-3 top-2.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
         <input 
@@ -226,9 +234,9 @@ const konfirmasiHapus = async () => {
     </div>
 
     <!-- TABEL DATA PENGGUNA -->
-    <div class="flex-1 overflow-auto p-8 pt-4">
-      <div class="border border-slate-200 rounded-lg shadow-sm overflow-hidden bg-white">
-        <table class="w-full text-left text-sm text-slate-600">
+    <div class="flex-1 overflow-auto p-4 sm:p-8 pt-4">
+      <div class="border border-slate-200 rounded-lg shadow-sm overflow-x-auto bg-white">
+        <table class="w-full min-w-[640px] text-left text-sm text-slate-600">
           <thead class="bg-slate-100 text-slate-600 uppercase font-bold text-[11px] tracking-wider border-b border-slate-200 sticky top-0 z-10">
             <tr>
               <th class="px-5 py-4 w-1/3">Pengguna</th>
@@ -307,7 +315,7 @@ const konfirmasiHapus = async () => {
     <!-- ========================================== -->
     <!-- MODAL FORM (TAMBAH / EDIT) -->
     <!-- ========================================== -->
-    <div v-if="isModalOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm">
+    <div v-if="isModalOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
       <div class="bg-white w-full max-w-md rounded-xl shadow-xl flex flex-col overflow-hidden">
         
         <!-- Modal Header -->
@@ -321,17 +329,17 @@ const konfirmasiHapus = async () => {
         <!-- Modal Body -->
         <div class="p-6 flex flex-col gap-4">
           <div>
-            <label class="block text-sm font-semibold text-slate-700 mb-1">Nama Lengkap</label>
-            <input type="text" v-model="formPengguna.nama_pengguna" placeholder="Masukkan nama lengkap" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+            <label for="pengguna-nama" class="block text-sm font-semibold text-slate-700 mb-1">Nama Lengkap</label>
+            <input id="pengguna-nama" type="text" v-model="formPengguna.nama_pengguna" placeholder="Masukkan nama lengkap" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
           </div>
           <div>
-            <label class="block text-sm font-semibold text-slate-700 mb-1">Username</label>
-            <input type="text" v-model="formPengguna.username" placeholder="Masukkan username" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+            <label for="pengguna-username" class="block text-sm font-semibold text-slate-700 mb-1">Username</label>
+            <input id="pengguna-username" type="text" minlength="3" maxlength="50" pattern="[A-Za-z0-9._-]{3,50}" v-model="formPengguna.username" placeholder="Huruf, angka, titik, _ atau - (tanpa spasi)" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
           </div>
           
           <div>
-            <label class="block text-sm font-semibold text-slate-700 mb-1">Peran (Role)</label>
-            <select v-model="formPengguna.id_role" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 cursor-pointer">
+            <label for="pengguna-role" class="block text-sm font-semibold text-slate-700 mb-1">Peran (Role)</label>
+            <select id="pengguna-role" v-model="formPengguna.id_role" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600 cursor-pointer">
               <option v-for="role in daftarRoles" :key="role.id_role" :value="role.id_role">
                 {{ role.nama_role }}
               </option>
@@ -339,8 +347,8 @@ const konfirmasiHapus = async () => {
           </div>
 
           <div>
-            <label class="block text-sm font-semibold text-slate-700 mb-1">Password <span v-if="modalMode==='edit'" class="text-xs text-slate-400 font-normal">(Kosongkan jika tidak diganti)</span></label>
-            <input type="password" v-model="formPengguna.password" placeholder="Masukkan kata sandi" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+            <label for="pengguna-password" class="block text-sm font-semibold text-slate-700 mb-1">Password <span v-if="modalMode==='edit'" class="text-xs text-slate-400 font-normal">(Kosongkan jika tidak diganti, min. 6 karakter)</span><span v-else class="text-xs text-slate-400 font-normal">(Min. 6 karakter)</span></label>
+            <input id="pengguna-password" type="password" minlength="6" v-model="formPengguna.password" placeholder="Minimal 6 karakter" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
           </div>
         </div>
 

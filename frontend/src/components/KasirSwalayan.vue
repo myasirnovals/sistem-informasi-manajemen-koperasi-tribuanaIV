@@ -443,7 +443,7 @@ const prosesTransaksi = async () => {
             </thead>
             <tbody>
               <tr v-if="keranjang.length === 0">
-                <td colspan="5" class="px-4 py-10 text-center text-slate-400">Keranjang kosong.</td>
+                <td colspan="6" class="px-4 py-10 text-center text-slate-400">Keranjang kosong.</td>
               </tr>
               <tr v-else class="border-b border-slate-100 hover:bg-slate-50 transition-colors" v-for="(item, index) in keranjang" :key="index">
                 <td class="px-4 py-2 font-medium text-slate-800">{{ item.nama }}</td>
@@ -587,7 +587,7 @@ const prosesTransaksi = async () => {
                   {{ formatRupiah(v * 100000) }} ({{ v }} Bulan)
                 </option>
               </select>
-              <span class="text-[10px] text-indigo-600 font-medium">* Dipotong kelipatan Rp 100.000 per transaksi</span>
+              <span class="text-[10px] text-indigo-600 font-medium">* Berlaku untuk seluruh barang unit Swalayan · Kelipatan Rp 100.000 · Tidak dapat diuangkan tunai</span>
             </div>
           </div>
           
@@ -633,10 +633,22 @@ const prosesTransaksi = async () => {
 
         <!-- Tombol Cetak (Sticky at bottom) -->
         <div class="flex-shrink-0 pt-2 border-t border-slate-200 bg-white">
+          <p
+            v-if="keranjang.length > 0 && totalYangHarusDibayar > 0 && metodePembayaran === 'Cash' && Number(uangDiterima || 0) < totalYangHarusDibayar"
+            class="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 mb-2 text-center"
+          >
+            Uang diterima masih kurang ({{ formatRupiah(totalYangHarusDibayar - Number(uangDiterima || 0)) }})
+          </p>
+          <p
+            v-else-if="keranjang.length === 0"
+            class="text-[11px] text-slate-500 mb-1.5 text-center"
+          >
+            Tambahkan barang ke keranjang untuk mengaktifkan pembayaran.
+          </p>
           <button 
             @click="prosesTransaksi"
             class="w-full font-bold py-2.5 text-sm rounded transition-colors flex justify-center items-center gap-2"
-            :class="(totalYangHarusDibayar === 0 || (metodePembayaran === 'Cash' && Number(uangDiterima || 0) >= totalYangHarusDibayar) || metodePembayaran !== 'Cash') ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-md cursor-pointer' : 'bg-slate-300 text-slate-500 cursor-not-allowed'"
+            :class="(keranjang.length > 0 && (totalYangHarusDibayar === 0 || (metodePembayaran === 'Cash' && Number(uangDiterima || 0) >= totalYangHarusDibayar) || metodePembayaran !== 'Cash')) ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-md cursor-pointer' : 'bg-slate-300 text-slate-500 cursor-not-allowed'"
             :disabled="(totalYangHarusDibayar > 0 && metodePembayaran === 'Cash' && Number(uangDiterima || 0) < totalYangHarusDibayar) || isProcessing || keranjang.length === 0"
           >
             <span v-if="isProcessing">Memproses...</span>

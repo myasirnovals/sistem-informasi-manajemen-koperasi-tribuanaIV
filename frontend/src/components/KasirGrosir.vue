@@ -323,15 +323,15 @@ const prosesTransaksi = async () => {
       total_bayar: totalBelanjaAkhir.value,
       metode_pembayaran: metodePembayaran.value,
       nrp: nrpAnggota.value || null,
-      nominal_voucher: Number(nominalVoucher.value) || 0,
+      nominal_voucher: 0,
       items: itemsPayload
     };
 
     const response = await api.post('/transaksi', payload);
     
-    // Persiapkan Data Struk sebelum mereset keranjang
-    const totalVoucher = Number(nominalVoucher.value) || 0;
-    const jumlahBulanVoucher = totalVoucher > 0 ? Math.floor(totalVoucher / 100000) : 0;
+    // Persiapkan Data Struk sebelum mereset keranjang (Voucher tidak berlaku di Kasir Grosir - US-18)
+    const totalVoucher = 0;
+    const jumlahBulanVoucher = 0;
 
     strukData.value = {
       id_transaksi: response.data.id_transaksi || Date.now(),
@@ -435,7 +435,8 @@ const prosesTransaksi = async () => {
             <thead class="bg-slate-100 text-slate-700 uppercase font-semibold text-xs sticky top-0 border-b border-slate-200">
               <tr>
                 <th class="px-4 py-2.5 w-2/5">Barang</th>
-                <th class="px-2 py-2.5 w-1/6">Satuan</th>
+                <th class="px-2 py-2.5 text-center">Min</th>
+                <th class="px-2 py-2.5 w-1/6 text-center">Satuan</th>
                 <th class="px-2 py-2.5 w-1/6 text-center">Stok</th>
                 <th class="px-2 py-2.5 w-1/6 text-center">Qty</th>
                 <th class="px-4 py-2.5 w-1/6 text-right">Harga/Unit</th>
@@ -553,41 +554,15 @@ const prosesTransaksi = async () => {
             <span class="text-xl font-black text-blue-600">{{ formatRupiah(totalBelanjaAkhir) }}</span>
           </div>
 
-          <!-- Bayar dengan Voucher -->
-          <div v-if="selectedAnggotaObj && parseFloat(selectedAnggotaObj.saldo_voucher || 0) > 0" class="p-2.5 bg-indigo-50 border border-indigo-100 rounded-lg space-y-1">
-            <div class="flex justify-between items-center">
-              <label class="text-xs font-bold text-indigo-900">Gunakan Voucher</label>
-              <span class="text-[11px] font-medium text-indigo-700">Saldo: {{ formatRupiah(selectedAnggotaObj.saldo_voucher) }}</span>
+          <!-- Informasi Kebijakan Voucher (US-18: Tidak Berlaku di Grosir) -->
+          <div v-if="selectedAnggotaObj" class="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-800 space-y-0.5">
+            <div class="flex justify-between items-center font-bold">
+              <span>Info Voucher Anggota</span>
+              <span>Saldo: {{ formatRupiah(selectedAnggotaObj.saldo_voucher) }}</span>
             </div>
-            
-            <div v-if="totalBelanjaAkhir < 100000" class="text-xs text-amber-700 bg-amber-50 p-1.5 rounded border border-amber-200 flex items-center gap-1.5 font-medium">
-              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
-              Min. belanja Rp 100.000 untuk pakai voucher
-            </div>
-            <div v-else-if="parseFloat(selectedAnggotaObj.saldo_voucher || 0) < 100000" class="text-xs text-slate-500 italic">
-              Saldo voucher kurang dari Rp 100.000
-            </div>
-            <div v-else class="flex flex-col gap-1">
-              <select 
-                v-model.number="nominalVoucher"
-                class="w-full border border-indigo-200 px-2.5 py-1 rounded text-sm text-indigo-900 font-bold focus:outline-none focus:border-indigo-500 bg-white"
-              >
-                <option :value="0">0 (Tidak Pakai Voucher)</option>
-                <option 
-                  v-for="v in Math.floor(Math.min(parseFloat(selectedAnggotaObj.saldo_voucher || 0), totalBelanjaAkhir) / 100000)" 
-                  :key="v" 
-                  :value="v * 100000"
-                >
-                  {{ formatRupiah(v * 100000) }} ({{ v }} Bulan)
-                </option>
-              </select>
-              <span class="text-[10px] text-indigo-600 font-medium">* Dipotong kelipatan Rp 100.000 per transaksi</span>
-            </div>
-          </div>
-          
-          <div v-if="nominalVoucher > 0" class="flex justify-between items-end bg-slate-100 p-2 rounded border border-slate-200">
-            <span class="text-slate-600 text-xs font-bold">SISA DIBAYAR</span>
-            <span class="text-base font-black text-slate-800">{{ formatRupiah(totalYangHarusDibayar) }}</span>
+            <p class="leading-snug">
+              Voucher belanja hanya berlaku untuk seluruh barang di unit <strong>Kasir Swalayan</strong>, tidak dapat diuangkan tunai, dan tidak berlaku di Kasir Grosir.
+            </p>
           </div>
 
           <!-- Metode Pembayaran -->
@@ -625,10 +600,22 @@ const prosesTransaksi = async () => {
 
         <!-- Tombol Cetak (Sticky at bottom) -->
         <div class="flex-shrink-0 pt-2 border-t border-slate-200 bg-white">
+          <p
+            v-if="keranjang.length > 0 && totalYangHarusDibayar > 0 && metodePembayaran === 'Cash' && Number(uangDiterima || 0) < totalYangHarusDibayar"
+            class="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 mb-2 text-center"
+          >
+            Uang diterima masih kurang ({{ formatRupiah(totalYangHarusDibayar - Number(uangDiterima || 0)) }})
+          </p>
+          <p
+            v-else-if="keranjang.length === 0"
+            class="text-[11px] text-slate-500 mb-1.5 text-center"
+          >
+            Tambahkan barang ke faktur untuk mengaktifkan pembayaran.
+          </p>
           <button 
             @click="prosesTransaksi"
             class="w-full font-bold py-2.5 text-sm rounded transition-colors flex justify-center items-center gap-2"
-            :class="(totalYangHarusDibayar === 0 || (metodePembayaran === 'Cash' && Number(uangDiterima || 0) >= totalYangHarusDibayar) || (metodePembayaran !== 'Cash' && keranjang.length > 0)) ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-md cursor-pointer' : 'bg-slate-300 text-slate-500 cursor-not-allowed'"
+            :class="(keranjang.length > 0 && (totalYangHarusDibayar === 0 || (metodePembayaran === 'Cash' && Number(uangDiterima || 0) >= totalYangHarusDibayar) || metodePembayaran !== 'Cash')) ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-md cursor-pointer' : 'bg-slate-300 text-slate-500 cursor-not-allowed'"
             :disabled="(totalYangHarusDibayar > 0 && metodePembayaran === 'Cash' && Number(uangDiterima || 0) < totalYangHarusDibayar) || isProcessing || keranjang.length === 0"
           >
             <span v-if="isProcessing">Memproses...</span>

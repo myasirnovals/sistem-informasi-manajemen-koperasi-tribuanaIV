@@ -18,7 +18,6 @@ const REPO_ROOT = path.resolve(__dirname, '..');
  */
 test.describe('Sprint 3 Test Cases (Visual Responsive, Modal Mobile, & Error UX)', () => {
   test('TC-S3-01: Tabel & tombol header KelolaSupplier, KelolaAnggota, KelolaPengguna, Pembelian, MutasiStok harus responsif tanpa terpotong di Mobile (375x812)', async ({ page }) => {
-    test.fail(true, 'Sprint 3 Dev Ticket: overflow-x-auto & header flex-wrap belum diterapkan merata di semua halaman pada 375x812.');
     await loginAsAdmin(page);
     await page.setViewportSize({ width: 375, height: 812 });
 
@@ -106,7 +105,6 @@ test.describe('Sprint 3 Test Cases (Visual Responsive, Modal Mobile, & Error UX)
   });
 
   test('TC-S3-04: Frontend tidak boleh memakai native browser alert() untuk pesan error/sukses (gunakan modal notif seragam)', async () => {
-    test.fail(true, 'Sprint 3 Dev Ticket: LaporanAkuntansi.vue masih memakai window.alert() pada aksi void transaksi.');
     const compDir = path.join(REPO_ROOT, 'frontend', 'src', 'components');
     const files = fs.readdirSync(compDir).filter((f) => f.endsWith('.vue'));
     const alerts = [];
@@ -125,7 +123,6 @@ test.describe('Sprint 3 Test Cases (Visual Responsive, Modal Mobile, & Error UX)
   });
 
   test('TC-S3-05: Kasir Swalayan menampilkan alasan jelas saat tombol Bayar nonaktif & tabel kosong memakai colspan penuh (6 kolom)', async ({ page }) => {
-    test.fail(true, 'Sprint 3 Dev Ticket: KasirSwalayan belum memberi hint saat uang kurang (tombol disabled) dan empty row masih colspan=5.');
     await loginAsAdmin(page);
     await page.goto('/kasir-swalayan');
 

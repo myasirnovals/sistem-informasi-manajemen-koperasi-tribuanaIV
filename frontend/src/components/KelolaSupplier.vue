@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import api from '../services/api';
+import { validateSupplierForm } from '../utils/factualValidation';
 
 const searchQuery = ref('');
 const daftarSupplier = ref([]);
@@ -102,12 +103,18 @@ const bukaModalEdit = (item) => {
 const tutupModal = () => isModalOpen.value = false;
 
 const simpanSupplier = async () => {
+  const check = validateSupplierForm(formSupplier.value);
+  if (!check.valid) {
+    tampilkanNotif('Validasi Gagal', check.message);
+    return;
+  }
+
   try {
     if (modalMode.value === 'tambah') {
-      await api.post('/supplier', formSupplier.value);
+      await api.post('/supplier', check.data);
       tampilkanNotif('Berhasil', 'Supplier berhasil ditambahkan.');
     } else {
-      await api.put(`/supplier/${idSedangDiedit.value}`, formSupplier.value);
+      await api.put(`/supplier/${idSedangDiedit.value}`, check.data);
       tampilkanNotif('Berhasil', 'Supplier berhasil diperbarui.');
     }
     await fetchSupplier();
@@ -139,19 +146,19 @@ const konfirmasiHapus = async () => {
   <main class="flex-1 flex flex-col h-full overflow-hidden bg-white w-full">
     
     <!-- Header -->
-    <header class="px-8 py-6 border-b border-slate-200 flex justify-between items-center flex-shrink-0">
+    <header class="px-4 sm:px-8 py-4 sm:py-6 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 flex-shrink-0">
       <div>
-        <h1 class="text-2xl font-bold text-slate-800">Kelola Supplier</h1>
-        <p class="text-sm text-slate-500 mt-1">Manajemen data pemasok barang koperasi.</p>
+        <h1 class="text-xl sm:text-2xl font-bold text-slate-800">Kelola Supplier</h1>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1">Manajemen data pemasok barang koperasi.</p>
       </div>
-      <button @click="bukaModalTambah" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-md shadow-sm transition-colors flex items-center gap-2">
+      <button @click="bukaModalTambah" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-md shadow-sm transition-colors flex items-center gap-2 text-sm whitespace-nowrap flex-shrink-0">
         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
         Tambah Supplier
       </button>
     </header>
 
     <!-- Toolbar -->
-    <div class="px-8 py-4 border-b border-slate-100 flex gap-4 bg-slate-50 flex-shrink-0">
+    <div class="px-4 sm:px-8 py-4 border-b border-slate-100 flex gap-4 bg-slate-50 flex-shrink-0">
       <div class="relative w-full max-w-md">
         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 absolute left-3 top-2.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
         <input type="text" v-model="searchQuery" @keyup.enter="applyFilter" placeholder="Cari nama supplier... (Enter)" class="w-full border border-slate-300 pl-10 pr-4 py-2 rounded-md text-sm text-slate-800 focus:outline-none focus:border-blue-600 bg-white shadow-sm transition-all">
@@ -159,9 +166,9 @@ const konfirmasiHapus = async () => {
     </div>
 
     <!-- Table -->
-    <div class="flex-1 overflow-auto p-8 pt-4">
-      <div class="border border-slate-200 rounded-lg shadow-sm overflow-hidden bg-white">
-        <table class="w-full text-left text-sm text-slate-600">
+    <div class="flex-1 overflow-auto p-4 sm:p-8 pt-4">
+      <div class="border border-slate-200 rounded-lg shadow-sm overflow-x-auto bg-white">
+        <table class="w-full min-w-[640px] text-left text-sm text-slate-600">
           <thead class="bg-slate-100 text-slate-600 uppercase font-bold text-[11px] tracking-wider border-b border-slate-200 sticky top-0 z-10">
             <tr>
               <th class="px-5 py-4 w-1/3">Nama Supplier</th>
@@ -223,16 +230,17 @@ const konfirmasiHapus = async () => {
         </div>
         <div class="p-6 flex flex-col gap-4">
           <div>
-            <label class="block text-sm font-semibold text-slate-700 mb-1">Nama Supplier</label>
-            <input type="text" v-model="formSupplier.nama_supplier" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+            <label for="supplier-nama" class="block text-sm font-semibold text-slate-700 mb-1">Nama Supplier</label>
+            <input id="supplier-nama" type="text" maxlength="150" v-model="formSupplier.nama_supplier" placeholder="Contoh: PT. Indofood Sukses Makmur" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
           </div>
           <div>
-            <label class="block text-sm font-semibold text-slate-700 mb-1">Kontak / Telepon</label>
-            <input type="text" v-model="formSupplier.kontak" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+            <label for="supplier-kontak" class="block text-sm font-semibold text-slate-700 mb-1">Kontak / Telepon</label>
+            <input id="supplier-kontak" type="tel" inputmode="numeric" minlength="10" maxlength="13" pattern="0[0-9]{9,12}" v-model="formSupplier.kontak" placeholder="Contoh: 081234567890" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+            <p class="text-[11px] text-slate-500 mt-1">Format telepon domestik Indonesia: 10–13 digit diawali angka 0.</p>
           </div>
           <div>
-            <label class="block text-sm font-semibold text-slate-700 mb-1">Alamat</label>
-            <textarea v-model="formSupplier.alamat" rows="3" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600"></textarea>
+            <label for="supplier-alamat" class="block text-sm font-semibold text-slate-700 mb-1">Alamat</label>
+            <textarea id="supplier-alamat" v-model="formSupplier.alamat" rows="3" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600"></textarea>
           </div>
         </div>
         <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-3">
