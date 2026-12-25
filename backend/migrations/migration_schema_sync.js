@@ -157,10 +157,19 @@ async function migrateSchemaSync(externalConn = null) {
       await connection.query('ALTER TABLE log_distribusi_voucher ADD UNIQUE KEY uq_periode_distribusi (periode_key)');
     }
 
+    const [nrpColMeta] = await connection.query(
+      `SELECT CHARACTER_SET_NAME, COLLATION_NAME
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'anggota' AND COLUMN_NAME = 'nrp'
+       LIMIT 1`
+    );
+    const nrpCharset = (nrpColMeta && nrpColMeta[0] && nrpColMeta[0].CHARACTER_SET_NAME) || 'utf8mb4';
+    const nrpCollation = (nrpColMeta && nrpColMeta[0] && nrpColMeta[0].COLLATION_NAME) || 'utf8mb4_unicode_ci';
+
     await connection.query(`
       CREATE TABLE IF NOT EXISTS klaim_voucher_bulanan (
         id_klaim int NOT NULL AUTO_INCREMENT,
-        nrp varchar(50) NOT NULL,
+        nrp varchar(50) CHARACTER SET ${nrpCharset} COLLATE ${nrpCollation} NOT NULL,
         tahun int NOT NULL,
         bulan tinyint NOT NULL,
         nominal decimal(15,2) NOT NULL DEFAULT '100000.00',
@@ -174,7 +183,7 @@ async function migrateSchemaSync(externalConn = null) {
         KEY fk_klaim_petugas (id_petugas),
         CONSTRAINT fk_klaim_anggota FOREIGN KEY (nrp) REFERENCES anggota (nrp) ON DELETE CASCADE,
         CONSTRAINT fk_klaim_petugas FOREIGN KEY (id_petugas) REFERENCES pengguna (id_pengguna) ON DELETE SET NULL
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=${nrpCollation}
     `);
 
     await connection.query(`
