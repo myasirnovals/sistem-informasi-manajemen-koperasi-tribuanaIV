@@ -213,17 +213,17 @@ onMounted(() => {
 
 <template>
   <component :is="embedded ? 'div' : 'main'" :class="embedded ? 'flex-1 flex flex-col gap-6' : 'flex-1 flex flex-col h-full overflow-hidden bg-white w-full'">
-    <header v-if="!embedded" class="px-8 py-6 border-b border-slate-200 flex justify-between items-center flex-shrink-0 bg-white">
+    <header v-if="!embedded" class="px-4 sm:px-8 py-4 sm:py-6 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 flex-shrink-0 bg-white">
       <div>
-        <h1 class="text-2xl font-bold text-slate-800">Rekonsiliasi Kas Harian</h1>
-        <p class="text-sm text-slate-500 mt-1">Pencocokan penjualan tunai, voucher, dan uang fisik di laci kasir per shift.</p>
+        <h1 class="text-xl sm:text-2xl font-bold text-slate-800">Rekonsiliasi Kas Harian</h1>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1">Pencocokan penjualan tunai, voucher, dan uang fisik di laci kasir per shift.</p>
       </div>
-      <span v-if="isCashier" class="px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold">
+      <span v-if="isCashier" class="px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold whitespace-nowrap">
         Mode Kasir: {{ user?.nama_pengguna || user?.username }}
       </span>
     </header>
 
-    <div :class="embedded ? 'flex flex-col gap-6' : 'flex-1 overflow-auto bg-slate-50 p-8 flex flex-col gap-6'">
+    <div :class="embedded ? 'flex flex-col gap-6' : 'flex-1 overflow-auto bg-slate-50 p-4 sm:p-8 flex flex-col gap-6'">
       <!-- Filter Bar -->
       <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-wrap justify-between items-end gap-4">
         <div class="flex flex-wrap gap-4 items-end">
@@ -244,7 +244,7 @@ onMounted(() => {
               </option>
             </select>
           </div>
-          <button @click="fetchRekonsiliasi" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded-md text-sm h-[38px]">
+          <button @click="fetchRekonsiliasi" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded-md text-sm h-[38px] whitespace-nowrap">
             Hitung &amp; Segarkan
           </button>
         </div>
