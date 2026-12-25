@@ -69,27 +69,43 @@ const getAnggotaByNrp = async (req, res) => {
   }
 };
 
+const VALID_JENIS_ANGGOTA = ['Militer', 'PNS', 'PPPK'];
+const VALID_NRP_REGEX = /^[A-Za-z0-9._-]{3,50}$/;
+const HTML_TAG_PATTERN = /[<>]/;
+
 const createAnggota = async (req, res) => {
   try {
     const { nrp, nama, pangkat, jenis_anggota } = req.body;
+    const cleanNrp = nrp !== undefined && nrp !== null ? String(nrp).trim() : '';
+    const cleanNama = nama !== undefined && nama !== null ? String(nama).trim() : '';
+    const cleanPangkat = pangkat !== undefined && pangkat !== null ? String(pangkat).trim() : '';
     
-    if (!nrp || !nama || !pangkat) {
+    if (!cleanNrp || !cleanNama || !cleanPangkat) {
       return res.status(400).json({ message: 'NRP, nama, dan pangkat wajib diisi' });
     }
-    if (/[<>]/.test(String(nrp)) || /[<>]/.test(String(nama)) || /[<>]/.test(String(pangkat))) {
+    if (!VALID_NRP_REGEX.test(cleanNrp)) {
+      return res.status(400).json({ message: 'NRP harus terdiri dari 3-50 karakter alfanumerik yang valid' });
+    }
+    if (HTML_TAG_PATTERN.test(cleanNama) || HTML_TAG_PATTERN.test(cleanPangkat)) {
       return res.status(400).json({ message: 'Input anggota tidak boleh mengandung karakter HTML' });
     }
+
+    const finalJenisAnggota = jenis_anggota !== undefined && jenis_anggota !== null && String(jenis_anggota).trim() !== ''
+      ? String(jenis_anggota).trim()
+      : 'Militer';
+
+    if (!VALID_JENIS_ANGGOTA.includes(finalJenisAnggota)) {
+      return res.status(400).json({ message: 'Jenis anggota harus Militer, PNS, atau PPPK' });
+    }
     
-    const [existingRows] = await db.execute('SELECT * FROM Anggota WHERE nrp = ?', [nrp]);
+    const [existingRows] = await db.execute('SELECT * FROM Anggota WHERE nrp = ?', [cleanNrp]);
     if (existingRows.length > 0) {
       return res.status(400).json({ message: 'NRP sudah terdaftar' });
     }
     
-    const finalJenisAnggota = jenis_anggota || 'Militer';
-    
     await db.execute(
       'INSERT INTO Anggota (nrp, nama, pangkat, jenis_anggota) VALUES (?, ?, ?, ?)',
-      [nrp, nama, pangkat, finalJenisAnggota]
+      [cleanNrp, cleanNama, cleanPangkat, finalJenisAnggota]
     );
     res.status(201).json({ message: 'Anggota berhasil ditambahkan' });
   } catch (error) {
@@ -130,8 +146,12 @@ const updateAnggota = async (req, res) => {
       params.push(is_active);
     }
     if (jenis_anggota !== undefined) {
+      const cleanJenis = String(jenis_anggota).trim();
+      if (!VALID_JENIS_ANGGOTA.includes(cleanJenis)) {
+        return res.status(400).json({ message: 'Jenis anggota harus Militer, PNS, atau PPPK' });
+      }
       updateFields.push('jenis_anggota = ?');
-      params.push(jenis_anggota);
+      params.push(cleanJenis);
     }
     if (simpanan !== undefined) {
       const simpananNum = Number(simpanan);

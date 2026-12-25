@@ -58,6 +58,8 @@ const login = async (req, res) => {
   }
 };
 
+const VALID_USERNAME_REGEX = /^[A-Za-z0-9._-]{3,50}$/;
+
 const register = async (req, res) => {
   try {
     const { username, password, nama_pengguna, id_role, pin } = req.body;
@@ -66,7 +68,17 @@ const register = async (req, res) => {
       return res.status(400).json({ message: 'Semua kolom wajib diisi' });
     }
 
-    const [existingRows] = await db.execute('SELECT username FROM Pengguna WHERE username = ?', [username]);
+    const cleanUsername = String(username).trim();
+    const cleanNama = String(nama_pengguna).trim();
+
+    if (!VALID_USERNAME_REGEX.test(cleanUsername)) {
+      return res.status(400).json({ message: 'Username hanya boleh berisi huruf, angka, titik, garis bawah, atau hubung (3-50 karakter tanpa spasi)' });
+    }
+    if (String(password).length < 6) {
+      return res.status(400).json({ message: 'Password minimal 6 karakter' });
+    }
+
+    const [existingRows] = await db.execute('SELECT username FROM Pengguna WHERE username = ?', [cleanUsername]);
     if (existingRows.length > 0) {
       return res.status(400).json({ message: 'Username sudah terdaftar' });
     }
@@ -84,7 +96,7 @@ const register = async (req, res) => {
 
     const [result] = await db.execute(
       'INSERT INTO Pengguna (username, password, nama_pengguna, id_role, pin) VALUES (?, ?, ?, ?, ?)',
-      [username, hashedPassword, nama_pengguna, id_role, hashedPin]
+      [cleanUsername, hashedPassword, cleanNama, id_role, hashedPin]
     );
 
     res.status(201).json({
