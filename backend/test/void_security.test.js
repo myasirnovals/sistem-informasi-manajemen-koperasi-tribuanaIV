@@ -353,14 +353,54 @@ test('voidTransaksi: verifies supervisor PIN, restores stock + voucher, and reco
       assert.equal(res.body.id_void, 77);
       assert.equal(committed, true);
       assert.equal(released, true);
+      assert.equal(queries.some((q) => q.sql.includes('SELECT id_barang FROM barang WHERE id_barang = ? FOR UPDATE')), true);
+      assert.equal(queries.some((q) => q.sql.includes('SELECT nrp FROM anggota WHERE nrp = ? FOR UPDATE')), true);
       assert.equal(queries.some((q) => q.sql.includes('UPDATE barang SET stok_swalayan')), true);
       assert.equal(queries.some((q) => q.sql.includes('UPDATE anggota SET saldo_voucher = saldo_voucher + ?')), true);
+      assert.equal(
+        queries.some((q) => q.sql.includes("UPDATE transaksi SET status = 'Dibatalkan'")),
+        true,
+        'Void harus menggunakan status Dibatalkan tanpa menolkan total_bayar historis'
+      );
       const voidInsert = queries.find((q) => q.sql.includes('INSERT INTO void_log'));
       assert.ok(voidInsert);
       assert.equal(voidInsert.params[0], 10); // id_transaksi
       assert.equal(voidInsert.params[1], 7);  // id_barang
       assert.equal(voidInsert.params[5], spvPinHash); // hashed PIN
       assert.equal(voidInsert.params[6], 150000); // nominal_batal
+    }
+  );
+});
+
+test('voidTransaksi [US-22 #28]: menolak transaksi yang sudah berstatus Dibatalkan (400)', async () => {
+  const spvPinHash = await bcrypt.hash('555666', 10);
+  let rolledBack = false;
+  const mockConn = {
+    async beginTransaction() {},
+    async commit() { throw new Error('Should not commit duplicate void'); },
+    async rollback() { rolledBack = true; },
+    release() {},
+    async execute(sql) {
+      if (sql.includes('SELECT * FROM transaksi WHERE id_transaksi')) {
+        return [[{ id_transaksi: 10, status: 'Dibatalkan', total_bayar: 150000 }]];
+      }
+      return [[]];
+    }
+  };
+
+  await withStubbedDb(
+    {
+      executeImpl: async () => [[{ id_pengguna: 1, username: 'admin_sistem', pin: spvPinHash, nama_role: 'Admin Sistem' }]],
+      getConnectionImpl: async () => mockConn
+    },
+    async () => {
+      const res = createMockRes();
+      await transaksiController.voidTransaksi(
+        { params: { id: '10' }, body: { supervisor_pin: '555666', alasan: 'Double void' } },
+        res
+      );
+      assert.equal(res.statusCode, 400);
+      assert.equal(rolledBack, true);
     }
   );
 });

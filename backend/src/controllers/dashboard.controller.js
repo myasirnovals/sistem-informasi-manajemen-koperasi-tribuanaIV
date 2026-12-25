@@ -7,7 +7,7 @@ const getDashboardData = async (req, res) => {
         jenis_transaksi,
         COALESCE(SUM(total_bayar), 0) as total_omzet
       FROM transaksi 
-      WHERE DATE(waktu_transaksi) = CURDATE()
+      WHERE DATE(waktu_transaksi) = CURDATE() AND COALESCE(status, 'Selesai') != 'Dibatalkan' AND total_bayar > 0
       GROUP BY jenis_transaksi
     `;
     const [omzetSektor] = await db.execute(queryOmzet);
@@ -18,7 +18,7 @@ const getDashboardData = async (req, res) => {
         SUM(CASE WHEN jenis_transaksi = 'Swalayan' THEN total_bayar ELSE 0 END) as omzet_swalayan,
         SUM(CASE WHEN jenis_transaksi = 'Grosir' THEN total_bayar ELSE 0 END) as omzet_grosir
       FROM transaksi 
-      WHERE waktu_transaksi >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+      WHERE waktu_transaksi >= DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND COALESCE(status, 'Selesai') != 'Dibatalkan' AND total_bayar > 0
       GROUP BY DATE(waktu_transaksi)
       ORDER BY tanggal ASC
     `;
@@ -33,7 +33,7 @@ const getDashboardData = async (req, res) => {
         t.total_bayar as total
       FROM transaksi t
       LEFT JOIN pengguna p ON t.id_pengguna = p.id_pengguna
-      WHERE t.total_bayar > 0
+      WHERE COALESCE(t.status, 'Selesai') != 'Dibatalkan' AND t.total_bayar > 0
       ORDER BY t.waktu_transaksi DESC
       LIMIT 5
     `;

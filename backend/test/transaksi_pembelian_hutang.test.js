@@ -90,6 +90,50 @@ test('transaksiController.createTransaksi [Positif]: commit atomik Swalayan + po
   });
 });
 
+test('transaksiController.createTransaksi [US-22 #28 Anti-Deadlock]: mengurutkan id_barang menaik sebelum SELECT ... FOR UPDATE', async () => {
+  const lockedIds = [];
+  const mockConn = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, params) {
+      if (sql.includes('INSERT INTO transaksi')) return [{ insertId: 60 }];
+      if (sql.includes('SELECT * FROM barang WHERE id_barang = ? FOR UPDATE')) {
+        lockedIds.push(params[0]);
+        return [[{
+          id_barang: params[0],
+          nama_barang: `Item ${params[0]}`,
+          harga_beli: 1000,
+          harga_swalayan: 2000,
+          stok_swalayan: 50
+        }]];
+      }
+      return [{ affectedRows: 1 }];
+    }
+  };
+
+  await withStubbedDb({ getConnectionImpl: async () => mockConn }, async () => {
+    const res = createMockRes();
+    await transaksiController.createTransaksi(
+      {
+        user: { id_pengguna: 2 },
+        body: {
+          jenis_transaksi: 'Swalayan',
+          items: [
+            { id_barang: 9, quantity: 1 },
+            { id_barang: 2, quantity: 1 },
+            { id_barang: 5, quantity: 1 }
+          ]
+        }
+      },
+      res
+    );
+    assert.equal(res.statusCode, 201);
+    assert.deepEqual(lockedIds, [2, 5, 9]);
+  });
+});
+
 test('transaksiController.createTransaksi [Negatif & BVA]: rollback atomik jika item ke-2 kurang stok & validasi batas voucher', async () => {
   // 1. jenis_transaksi tidak valid -> 400
   let releasedBadType = false;

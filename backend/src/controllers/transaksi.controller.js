@@ -68,7 +68,10 @@ const createTransaksi = async (req, res) => {
     let calculatedTotal = 0;
     let calculatedKeuntungan = 0;
 
-    for (const item of items) {
+    // Anti-deadlock POS: urutkan item berdasarkan id_barang menaik sebelum melakukan FOR UPDATE row locking
+    const orderedItems = [...items].sort((a, b) => Number(a.id_barang) - Number(b.id_barang));
+
+    for (const item of orderedItems) {
       const { id_barang, quantity, diskon } = item;
       const qtyNum = Number(quantity);
       const discount = Number(diskon || 0);
@@ -391,14 +394,16 @@ const voidTransaksi = async (req, res) => {
     }
     const transaksi = transaksiRows[0];
 
-    if (Number(transaksi.total_bayar) === 0) {
+    if (transaksi.status === 'Dibatalkan' || Number(transaksi.total_bayar) === 0) {
       await connection.rollback();
       return res.status(400).json({ message: 'Transaksi ini sudah dibatalkan sebelumnya' });
     }
 
-    // Kembalikan stok
+    // Kembalikan stok secara deterministik dengan row lock FOR UPDATE untuk mencegah race/deadlock
     const [details] = await connection.execute('SELECT * FROM detail_transaksi WHERE id_transaksi = ?', [id]);
-    for (const item of details) {
+    const orderedDetails = [...details].sort((a, b) => Number(a.id_barang) - Number(b.id_barang));
+    for (const item of orderedDetails) {
+      await connection.execute('SELECT id_barang FROM barang WHERE id_barang = ? FOR UPDATE', [item.id_barang]);
       if (transaksi.jenis_transaksi === 'Swalayan') {
         await connection.execute('UPDATE barang SET stok_swalayan = stok_swalayan + ? WHERE id_barang = ?', [item.quantity_barang, item.id_barang]);
       } else if (transaksi.jenis_transaksi === 'Grosir') {
@@ -406,9 +411,10 @@ const voidTransaksi = async (req, res) => {
       }
     }
 
-    // Kembalikan saldo voucher anggota jika transaksi menggunakan voucher
+    // Kembalikan saldo voucher anggota dengan FOR UPDATE jika transaksi menggunakan voucher
     const voucherUsed = parseFloat(transaksi.dibayar_voucher || 0);
     if (transaksi.nrp && voucherUsed > 0) {
+      await connection.execute('SELECT nrp FROM anggota WHERE nrp = ? FOR UPDATE', [transaksi.nrp]);
       await connection.execute(
         'UPDATE anggota SET saldo_voucher = saldo_voucher + ? WHERE nrp = ?',
         [voucherUsed, transaksi.nrp]
@@ -428,9 +434,9 @@ const voidTransaksi = async (req, res) => {
       nominal_batal: Number(transaksi.total_bayar)
     });
 
-    // Nolkan transaksi, keuntungan, dan voucher terpakai
+    // Void non-destruktif: tandai status Dibatalkan tanpa menolkan nilai historis transaksi
     await connection.execute(
-      'UPDATE transaksi SET total_bayar = 0, total_keuntungan = 0, dibayar_voucher = 0 WHERE id_transaksi = ?',
+      "UPDATE transaksi SET status = 'Dibatalkan' WHERE id_transaksi = ?",
       [id]
     );
 
