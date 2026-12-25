@@ -327,21 +327,24 @@ const updateBarang = async (req, res) => {
   }
 };
 
-// Delete barang
+// Delete barang (soft delete konsisten dengan master supplier & anggota)
 const deleteBarang = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const [result] = await db.execute('DELETE FROM barang WHERE id_barang = ?', [id]);
+    const [result] = await db.execute(
+      'UPDATE barang SET is_active = 0 WHERE id_barang = ? AND is_active = 1',
+      [id]
+    );
 
     if (result.affectedRows === 0) {
       return res.status(404).json({ message: 'Barang tidak ditemukan' });
     }
 
-    res.status(200).json({ message: 'Barang berhasil dihapus' });
+    res.status(200).json({ message: 'Barang berhasil dinonaktifkan (soft delete)' });
   } catch (error) {
     console.error('Error deleting barang:', error);
-    res.status(500).json({ message: 'Gagal menghapus barang. Pastikan tidak ada transaksi terkait.' });
+    res.status(500).json({ message: 'Gagal menonaktifkan barang.' });
   }
 };
 
