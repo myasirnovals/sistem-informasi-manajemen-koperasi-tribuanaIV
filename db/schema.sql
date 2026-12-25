@@ -295,4 +295,23 @@ CREATE TABLE `log_distribusi_voucher` (
   UNIQUE KEY `uq_periode_distribusi` (`periode_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+DROP TABLE IF EXISTS klaim_voucher_bulanan;
+CREATE TABLE `klaim_voucher_bulanan` (
+  `id_klaim` int NOT NULL AUTO_INCREMENT,
+  `nrp` varchar(50) NOT NULL,
+  `tahun` int NOT NULL,
+  `bulan` tinyint NOT NULL,
+  `nominal` decimal(15,2) NOT NULL DEFAULT '100000.00',
+  `kode_klaim` varchar(40) NOT NULL,
+  `id_petugas` int DEFAULT NULL,
+  `keterangan` text,
+  `waktu_klaim` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id_klaim`),
+  UNIQUE KEY `uq_klaim_nrp_tahun_bulan` (`nrp`, `tahun`, `bulan`),
+  KEY `idx_klaim_tahun_bulan` (`tahun`, `bulan`),
+  KEY `fk_klaim_petugas` (`id_petugas`),
+  CONSTRAINT `fk_klaim_anggota` FOREIGN KEY (`nrp`) REFERENCES `anggota` (`nrp`) ON DELETE CASCADE,
+  CONSTRAINT `fk_klaim_petugas` FOREIGN KEY (`id_petugas`) REFERENCES `pengguna` (`id_pengguna`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS=1;

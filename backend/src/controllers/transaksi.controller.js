@@ -134,6 +134,9 @@ const createTransaksi = async (req, res) => {
     }
 
     if (voucherAmount > 0) {
+      if (jenis_transaksi !== 'Swalayan') {
+        throw createValidationError('Pembayaran voucher hanya berlaku di unit Kasir Swalayan dan tidak berlaku di Kasir Grosir.');
+      }
       if (!nrp) throw createValidationError('Pembayaran voucher hanya bisa digunakan oleh anggota.');
       if (calculatedTotal < 100000) {
         throw createValidationError('Voucher hanya dapat digunakan dengan minimal pembelanjaan Rp 100.000.');
