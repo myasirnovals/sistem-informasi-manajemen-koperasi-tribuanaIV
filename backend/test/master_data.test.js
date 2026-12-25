@@ -85,6 +85,24 @@ test('barangController [Positif & Negatif]: validasi nama wajib 400, duplikat ba
     await barangController.getBarangById({ params: { id: '999' } }, res404);
     assert.equal(res404.statusCode, 404);
   });
+
+  // Positif: deleteBarang melakukan soft delete (is_active = 0) bukan DELETE FROM barang
+  let seenDeleteSql = '';
+  await withStubbedDb(
+    {
+      executeImpl: async (sql) => {
+        seenDeleteSql = sql;
+        return [{ affectedRows: 1 }];
+      }
+    },
+    async () => {
+      const resDel = createMockRes();
+      await barangController.deleteBarang({ params: { id: '25' } }, resDel);
+      assert.equal(resDel.statusCode, 200);
+      assert.equal(/UPDATE barang SET is_active = 0/i.test(seenDeleteSql), true);
+      assert.equal(/DELETE FROM/i.test(seenDeleteSql), false);
+    }
+  );
 });
 
 test('barangController.getAllBarang [DEF-02 / Issue #30]: tipe=swalayan & grosir tidak memfilter id_supplier dan menolak tipe ilegal (400)', async () => {

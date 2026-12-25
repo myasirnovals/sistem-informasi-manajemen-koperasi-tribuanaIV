@@ -226,6 +226,93 @@ test('pembelianController [Positif & Negatif]: validasi field wajib 400, status 
   });
 });
 
+test('pembelianController [US-22 #28]: kunci state machine PO & tolak pembatalan/edit PO jika hutang sudah dicicil atau stok gudang kurang', async () => {
+  // 1. PO status Batal / Dimutasi tidak bisa diubah ke Diterima
+  for (const terminalStatus of ['Batal', 'Dimutasi']) {
+    let rolledBack = false;
+    const mockTerminalConn = {
+      async beginTransaction() {},
+      async commit() { throw new Error('Should not commit invalid PO transition'); },
+      async rollback() { rolledBack = true; },
+      release() {},
+      async execute(sql) {
+        if (sql.includes('FROM pembelian')) {
+          return [[{ id_pembelian: 8, status: terminalStatus, metode_pembayaran: 'Cash', total_biaya: 50000 }]];
+        }
+        return [[]];
+      }
+    };
+    await withStubbedDb({ getConnectionImpl: async () => mockTerminalConn }, async () => {
+      const res = createMockRes();
+      await pembelianController.updateStatus({ params: { id: '8' }, body: { status: 'Diterima' } }, res);
+      assert.equal(res.statusCode, 400);
+      assert.equal(rolledBack, true);
+    });
+  }
+
+  // 2. PO Diterima (Tempo) yang sudah memiliki cicilan hutang tidak boleh direvert ke Batal
+  let cicilanRolledBack = false;
+  const mockCicilanConn = {
+    async beginTransaction() {},
+    async commit() { throw new Error('Should not commit revert when installments exist'); },
+    async rollback() { cicilanRolledBack = true; },
+    release() {},
+    async execute(sql) {
+      if (sql.includes('FROM pembelian')) {
+        return [[{ id_pembelian: 9, status: 'Diterima', metode_pembayaran: 'Tempo', total_biaya: 500000 }]];
+      }
+      if (sql.includes('FROM hutang_supplier')) {
+        return [[{ id_hutang: 3, total_hutang: '500000.00', sisa_hutang: '300000.00', status_lunas: 'Sebagian' }]];
+      }
+      if (sql.includes('FROM riwayat_cicilan_hutang')) {
+        return [[{ total: 1 }]];
+      }
+      return [[]];
+    }
+  };
+  await withStubbedDb({ getConnectionImpl: async () => mockCicilanConn }, async () => {
+    const resRevert = createMockRes();
+    await pembelianController.updateStatus({ params: { id: '9' }, body: { status: 'Batal' } }, resRevert);
+    assert.equal(resRevert.statusCode, 400);
+    assert.match(resRevert.body.message, /cicilan/i);
+    assert.equal(cicilanRolledBack, true);
+
+    const resEdit = createMockRes();
+    await pembelianController.editPO(
+      { params: { id: '9' }, body: { items: [{ id_detail: 1, jumlah: 2, harga_satuan: 1000 }] } },
+      resEdit
+    );
+    assert.equal(resEdit.statusCode, 400);
+    assert.match(resEdit.body.message, /cicilan/i);
+  });
+
+  // 3. PO Diterima (Cash) tidak boleh direvert jika stok gudang tidak mencukupi
+  const mockShortStockConn = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql) {
+      if (sql.includes('FROM pembelian')) {
+        return [[{ id_pembelian: 10, status: 'Diterima', metode_pembayaran: 'Cash', total_biaya: 100000 }]];
+      }
+      if (sql.includes('FROM detail_pembelian')) {
+        return [[{ id_barang: 2, jumlah: 10 }]];
+      }
+      if (sql.includes('FROM barang')) {
+        return [[{ stok_gudang: 3, nama_barang: 'Beras 5kg' }]];
+      }
+      return [[]];
+    }
+  };
+  await withStubbedDb({ getConnectionImpl: async () => mockShortStockConn }, async () => {
+    const resShort = createMockRes();
+    await pembelianController.updateStatus({ params: { id: '10' }, body: { status: 'Batal' } }, resShort);
+    assert.equal(resShort.statusCode, 400);
+    assert.match(resShort.body.message, /Stok gudang/i);
+  });
+});
+
 test('hutangController.bayarHutang [Negatif]: tolak nominal <= 0 dan tolak pembayaran melebihi sisa hutang', async () => {
   const mockConn = {
     async beginTransaction() {},

@@ -1,9 +1,100 @@
+const crypto = require('crypto');
 const db = require('../config/db');
+const { migrateMutasiStok } = require('../../migrations/migration_mutasi_stok');
 
 const createHttpError = (statusCode, message) => {
   const err = new Error(message);
   err.statusCode = statusCode;
   return err;
+};
+
+const ALLOWED_PO_TRANSITIONS = {
+  'Belum di Order': ['Dipesan', 'Diterima', 'Ditunda', 'Batal'],
+  Dipesan: ['Diterima', 'Ditunda', 'Batal'],
+  Ditunda: ['Dipesan', 'Diterima', 'Batal'],
+  Diterima: ['Dimutasi', 'Ditunda', 'Batal'],
+  Dimutasi: [],
+  Batal: []
+};
+
+const generatePoMutasiCode = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `MUT-PO-${y}${m}${d}-${suffix}`;
+};
+
+/**
+ * Prevent deleting or overwriting supplier debt if any installment has already been recorded.
+ * Prevents CASCADE deletion of riwayat_cicilan_hutang.
+ */
+const ensurePoHasNoInstallments = async (connection, id_pembelian) => {
+  const [hutangRows] = await connection.execute(
+    'SELECT id_hutang, total_hutang, sisa_hutang, status_lunas FROM hutang_supplier WHERE id_pembelian = ? FOR UPDATE',
+    [id_pembelian]
+  );
+  if (hutangRows.length === 0) return null;
+
+  const hutang = hutangRows[0];
+  const [cicilanRows] = await connection.execute(
+    'SELECT COUNT(*) AS total FROM riwayat_cicilan_hutang WHERE id_hutang = ?',
+    [hutang.id_hutang]
+  );
+  const cicilanCount = Number(cicilanRows?.[0]?.total || 0);
+  const hasPaidAmount = Number(hutang.sisa_hutang || 0) < Number(hutang.total_hutang || 0);
+  if (cicilanCount > 0 || hasPaidAmount || (hutang.status_lunas && hutang.status_lunas !== 'Belum Lunas')) {
+    throw createHttpError(400, 'PO tidak dapat diubah atau dibatalkan karena hutang supplier sudah memiliki riwayat cicilan.');
+  }
+  return hutang;
+};
+
+const insertPoMutasiAudit = async (connection, {
+  id_barang,
+  nama_barang,
+  barcode = null,
+  id_pengguna = null,
+  tujuan,
+  jumlah,
+  stok_gudang_sebelum,
+  stok_gudang_sesudah,
+  stok_tujuan_sebelum,
+  stok_tujuan_sesudah,
+  catatan = null
+}) => {
+  const insertSql = `
+    INSERT INTO mutasi_stok (
+      kode_mutasi, id_barang, snapshot_nama_barang, snapshot_barcode,
+      id_pengguna, tujuan, jumlah,
+      stok_gudang_sebelum, stok_gudang_sesudah,
+      stok_tujuan_sebelum, stok_tujuan_sesudah, catatan
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `;
+  const params = [
+    generatePoMutasiCode(),
+    id_barang,
+    nama_barang,
+    barcode,
+    id_pengguna,
+    tujuan,
+    jumlah,
+    stok_gudang_sebelum,
+    stok_gudang_sesudah,
+    stok_tujuan_sebelum,
+    stok_tujuan_sesudah,
+    catatan
+  ];
+  try {
+    await connection.execute(insertSql, params);
+  } catch (err) {
+    if (err && err.code === 'ER_NO_SUCH_TABLE') {
+      await migrateMutasiStok(connection);
+      await connection.execute(insertSql, params);
+    } else {
+      throw err;
+    }
+  }
 };
 
 exports.getAllPembelian = async (req, res) => {
@@ -206,6 +297,11 @@ exports.updateStatus = async (req, res) => {
        return res.status(200).json({ message: "Status tidak ada perubahan" });
     }
 
+    const allowedNext = ALLOWED_PO_TRANSITIONS[pembelian.status] || [];
+    if (!allowedNext.includes(new_status)) {
+      throw createHttpError(400, `Transisi status PO dari '${pembelian.status}' ke '${new_status}' tidak diizinkan.`);
+    }
+
     // Mutasi logic (Gudang)
     if (new_status === 'Diterima' && pembelian.status !== 'Diterima') {
       const [details] = await connection.execute('SELECT * FROM detail_pembelian WHERE id_pembelian = ?', [id_pembelian]);
@@ -231,7 +327,7 @@ exports.updateStatus = async (req, res) => {
         ]
       );
 
-      // Buat Hutang_Supplier jika metode_pembayaran = 'Tempo'
+      // Buat hutang_supplier jika metode_pembayaran = 'Tempo'
       if (pembelian.metode_pembayaran === 'Tempo') {
         await connection.execute(
           `INSERT INTO hutang_supplier (id_pembelian, id_supplier, total_hutang, sisa_hutang, tanggal_jatuh_tempo, status_lunas) 
@@ -248,25 +344,60 @@ exports.updateStatus = async (req, res) => {
 
       for (const item of details) {
         if (item.id_barang) {
-          const [bRows] = await connection.execute('SELECT stok_gudang, nama_barang FROM barang WHERE id_barang = ? FOR UPDATE', [item.id_barang]);
+          const [bRows] = await connection.execute(
+            'SELECT stok_gudang, stok_swalayan, stok_grosir, nama_barang, barcode FROM barang WHERE id_barang = ? FOR UPDATE',
+            [item.id_barang]
+          );
           if (bRows.length === 0) {
             throw createHttpError(404, `Barang ID ${item.id_barang} tidak ditemukan`);
           }
-          if (Number(bRows[0].stok_gudang || 0) < Number(item.jumlah || 0)) {
+          const stokGudangSebelum = Number(bRows[0].stok_gudang || 0);
+          const jumlahMutasi = Number(item.jumlah || 0);
+          if (stokGudangSebelum < jumlahMutasi) {
             throw createHttpError(400, `Stok gudang tidak mencukupi untuk mutasi ${bRows[0].nama_barang}`);
           }
+          const stokTujuanSebelum = Number(bRows[0][kolomTujuan] || 0);
           await connection.execute(
             `UPDATE barang SET stok_gudang = stok_gudang - ?, ${kolomTujuan} = ${kolomTujuan} + ? WHERE id_barang = ?`,
-            [item.jumlah, item.jumlah, item.id_barang]
+            [jumlahMutasi, jumlahMutasi, item.id_barang]
           );
+          await insertPoMutasiAudit(connection, {
+            id_barang: item.id_barang,
+            nama_barang: bRows[0].nama_barang,
+            barcode: bRows[0].barcode || null,
+            id_pengguna: req.user?.id_pengguna || null,
+            tujuan: pembelian.kategori === 'Swalayan' ? 'Swalayan' : 'Grosir',
+            jumlah: jumlahMutasi,
+            stok_gudang_sebelum: stokGudangSebelum,
+            stok_gudang_sesudah: stokGudangSebelum - jumlahMutasi,
+            stok_tujuan_sebelum: stokTujuanSebelum,
+            stok_tujuan_sesudah: stokTujuanSebelum + jumlahMutasi,
+            catatan: `Mutasi otomatis PO #${id_pembelian}`
+          });
         }
       }
     }
 
-    // Rollback stok opsional
-    if (pembelian.status === 'Diterima' && new_status !== 'Diterima') {
-       const [details] = await connection.execute('SELECT * FROM detail_pembelian WHERE id_pembelian = ?', [id_pembelian]);
-       for (const item of details) {
+    // Rollback stok opsional saat revert dari 'Diterima'
+    if (pembelian.status === 'Diterima' && new_status !== 'Diterima' && new_status !== 'Dimutasi') {
+      if (pembelian.metode_pembayaran === 'Tempo') {
+        await ensurePoHasNoInstallments(connection, id_pembelian);
+      }
+
+      const [details] = await connection.execute('SELECT * FROM detail_pembelian WHERE id_pembelian = ?', [id_pembelian]);
+      for (const item of details) {
+        if (item.id_barang) {
+          const [bRows] = await connection.execute(
+            'SELECT stok_gudang, nama_barang FROM barang WHERE id_barang = ? FOR UPDATE',
+            [item.id_barang]
+          );
+          if (bRows.length > 0 && Number(bRows[0].stok_gudang || 0) < Number(item.jumlah || 0)) {
+            throw createHttpError(400, `Stok gudang ${bRows[0].nama_barang} tidak mencukupi untuk pembatalan penerimaan PO.`);
+          }
+        }
+      }
+
+      for (const item of details) {
         if (item.id_barang) {
           await connection.execute(
             'UPDATE barang SET stok_gudang = stok_gudang - ? WHERE id_barang = ?',
@@ -331,21 +462,33 @@ exports.editPO = async (req, res) => {
 
     await connection.beginTransaction();
 
+    const [poRows] = await connection.execute('SELECT * FROM pembelian WHERE id_pembelian = ? FOR UPDATE', [id]);
+    if (poRows.length === 0) {
+      throw createHttpError(404, 'Pembelian tidak ditemukan');
+    }
+    const currentPo = poRows[0];
+    if (['Dimutasi', 'Batal'].includes(currentPo.status)) {
+      throw createHttpError(400, `PO berstatus '${currentPo.status}' tidak dapat diubah lagi.`);
+    }
+    if (currentPo.metode_pembayaran === 'Tempo') {
+      await ensurePoHasNoInstallments(connection, id);
+    }
+
     let total_biaya = 0;
     
     for (const item of items) {
-      const subtotal = item.jumlah * item.harga_satuan;
+      const subtotal = Number(item.jumlah) * Number(item.harga_satuan);
       total_biaya += subtotal;
 
       await connection.execute(
         'UPDATE detail_pembelian SET jumlah = ?, harga_satuan = ?, subtotal = ? WHERE id_detail = ? AND id_pembelian = ?',
-        [item.jumlah, item.harga_satuan, subtotal, item.id_detail, id]
+        [Number(item.jumlah), Number(item.harga_satuan), subtotal, item.id_detail, id]
       );
     }
 
     await connection.execute('UPDATE pembelian SET total_biaya = ? WHERE id_pembelian = ?', [total_biaya, id]);
 
-    // Update hutang_supplier jika ada
+    // Update hutang_supplier jika ada dan belum dicicil
     await connection.execute(
       'UPDATE hutang_supplier SET total_hutang = ?, sisa_hutang = ? WHERE id_pembelian = ?',
       [total_biaya, total_biaya, id]
@@ -361,6 +504,9 @@ exports.editPO = async (req, res) => {
     res.status(200).json({ message: 'PO berhasil diperbarui' });
   } catch (error) {
     await connection.rollback();
+    if (error.statusCode && error.statusCode < 500) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
     console.error(error);
     res.status(500).json({ message: 'Terjadi kesalahan saat mengedit PO' });
   } finally {
@@ -374,16 +520,20 @@ exports.mutasiPO = async (req, res) => {
     const { id } = req.params;
     const { mutasi_items, keterangan_mutasi } = req.body;
 
-    if (!mutasi_items || mutasi_items.length === 0) {
+    if (!Array.isArray(mutasi_items) || mutasi_items.length === 0) {
       return res.status(400).json({ message: 'Data mutasi tidak boleh kosong' });
     }
 
     await connection.beginTransaction();
 
     const [pembelianRows] = await connection.execute('SELECT * FROM pembelian WHERE id_pembelian = ? FOR UPDATE', [id]);
-    if (pembelianRows.length === 0) throw new Error("Pembelian tidak ditemukan");
+    if (pembelianRows.length === 0) throw createHttpError(404, 'Pembelian tidak ditemukan');
     
     const pembelian = pembelianRows[0];
+    if (pembelian.status !== 'Diterima') {
+      throw createHttpError(400, `Mutasi PO hanya dapat dilakukan ketika status PO adalah 'Diterima' (saat ini: '${pembelian.status}').`);
+    }
+
     const kolomTujuan = pembelian.kategori === 'Swalayan' ? 'stok_swalayan' : 'stok_grosir';
 
     let allMutated = true;
@@ -391,18 +541,22 @@ exports.mutasiPO = async (req, res) => {
     for (const mItem of mutasi_items) {
       const jumlahMutasi = Number(mItem.jumlah_mutasi || 0);
       if (!Number.isInteger(jumlahMutasi) || jumlahMutasi < 0) {
-        throw new Error(`Jumlah mutasi tidak valid untuk barang ID ${mItem.id_barang}`);
+        throw createHttpError(400, `Jumlah mutasi tidak valid untuk barang ID ${mItem.id_barang}`);
       }
       if (jumlahMutasi > 0 || mItem.harga_beli !== undefined) {
-        // Cek stok_gudang apakah cukup jika ada mutasi
-        if (jumlahMutasi > 0) {
-          const [barang] = await connection.execute('SELECT stok_gudang FROM barang WHERE id_barang = ? FOR UPDATE', [mItem.id_barang]);
-          if (barang.length === 0) {
-            throw new Error(`Barang dengan ID ${mItem.id_barang} tidak ditemukan`);
-          }
-          if (Number(barang[0].stok_gudang || 0) < jumlahMutasi) {
-            throw new Error(`Stok gudang tidak mencukupi untuk barang ID ${mItem.id_barang}`);
-          }
+        const [barang] = await connection.execute(
+          'SELECT stok_gudang, stok_swalayan, stok_grosir, nama_barang, barcode FROM barang WHERE id_barang = ? FOR UPDATE',
+          [mItem.id_barang]
+        );
+        if (barang.length === 0) {
+          throw createHttpError(404, `Barang dengan ID ${mItem.id_barang} tidak ditemukan`);
+        }
+
+        const stokGudangSebelum = Number(barang[0].stok_gudang || 0);
+        const stokTujuanSebelum = Number(barang[0][kolomTujuan] || 0);
+
+        if (jumlahMutasi > 0 && stokGudangSebelum < jumlahMutasi) {
+          throw createHttpError(400, `Stok gudang tidak mencukupi untuk barang ID ${mItem.id_barang}`);
         }
 
         // Update data master (Harga & Satuan) jika dikirim dari frontend
@@ -420,22 +574,36 @@ exports.mutasiPO = async (req, res) => {
           );
         }
         
-        if (mItem.jumlah_mutasi > 0) {
+        if (jumlahMutasi > 0) {
           await connection.execute(
             `UPDATE barang SET stok_gudang = stok_gudang - ?, ${kolomTujuan} = ${kolomTujuan} + ? WHERE id_barang = ?`,
-            [mItem.jumlah_mutasi, mItem.jumlah_mutasi, mItem.id_barang]
+            [jumlahMutasi, jumlahMutasi, mItem.id_barang]
           );
 
           await connection.execute(
             'UPDATE detail_pembelian SET jumlah_dimutasi = jumlah_dimutasi + ? WHERE id_detail = ?',
-            [mItem.jumlah_mutasi, mItem.id_detail]
+            [jumlahMutasi, mItem.id_detail]
           );
+
+          await insertPoMutasiAudit(connection, {
+            id_barang: mItem.id_barang,
+            nama_barang: barang[0].nama_barang,
+            barcode: barang[0].barcode || null,
+            id_pengguna: req.user?.id_pengguna || null,
+            tujuan: pembelian.kategori === 'Swalayan' ? 'Swalayan' : 'Grosir',
+            jumlah: jumlahMutasi,
+            stok_gudang_sebelum: stokGudangSebelum,
+            stok_gudang_sesudah: stokGudangSebelum - jumlahMutasi,
+            stok_tujuan_sebelum: stokTujuanSebelum,
+            stok_tujuan_sesudah: stokTujuanSebelum + jumlahMutasi,
+            catatan: keterangan_mutasi || `Mutasi PO #${id}`
+          });
         }
       }
 
       // Check if this item is fully mutated now
       const [det] = await connection.execute('SELECT jumlah, jumlah_dimutasi FROM detail_pembelian WHERE id_detail = ?', [mItem.id_detail]);
-      if (det[0].jumlah > det[0].jumlah_dimutasi) {
+      if (!det || det.length === 0 || Number(det[0].jumlah) > Number(det[0].jumlah_dimutasi)) {
         allMutated = false;
       }
     }
@@ -464,10 +632,10 @@ exports.mutasiPO = async (req, res) => {
     res.status(200).json({ message: 'Mutasi parsial berhasil', status_baru: nextStatus });
   } catch (error) {
     await connection.rollback();
-    console.error(error);
-    if (error.message.includes("Stok gudang tidak mencukupi")) {
-        return res.status(400).json({ message: error.message });
+    if (error.statusCode && error.statusCode < 500) {
+      return res.status(error.statusCode).json({ message: error.message });
     }
+    console.error(error);
     res.status(500).json({ message: 'Terjadi kesalahan saat memutasi PO' });
   } finally {
     connection.release();
