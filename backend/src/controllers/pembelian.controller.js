@@ -1,5 +1,11 @@
 const db = require('../config/db');
 
+const createHttpError = (statusCode, message) => {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+};
+
 exports.getAllPembelian = async (req, res) => {
   try {
     const [pembelian] = await db.execute(`
@@ -136,7 +142,7 @@ exports.createPembelian = async (req, res) => {
         if (barangRows.length > 0) {
           snapshot_nama_barang = barangRows[0].nama_barang;
         } else {
-           throw new Error(`Barang dengan ID ${id_barang} tidak ditemukan`);
+           throw createHttpError(404, `Barang dengan ID ${id_barang} tidak ditemukan`);
         }
       }
 
@@ -163,8 +169,14 @@ exports.createPembelian = async (req, res) => {
     });
   } catch (error) {
     await connection.rollback();
+    if (error.statusCode && error.statusCode < 500) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
     console.error(error);
-    res.status(500).json({ message: 'Terjadi kesalahan saat membuat data pembelian: ' + error.message });
+    if (error.code === 'ER_NO_REFERENCED_ROW_2') {
+      return res.status(400).json({ message: 'Data supplier atau barang yang dipilih tidak valid.' });
+    }
+    res.status(500).json({ message: 'Terjadi kesalahan pada server saat membuat data pembelian.' });
   } finally {
     connection.release();
   }
@@ -238,10 +250,10 @@ exports.updateStatus = async (req, res) => {
         if (item.id_barang) {
           const [bRows] = await connection.execute('SELECT stok_gudang, nama_barang FROM Barang WHERE id_barang = ? FOR UPDATE', [item.id_barang]);
           if (bRows.length === 0) {
-            throw new Error(`Barang ID ${item.id_barang} tidak ditemukan`);
+            throw createHttpError(404, `Barang ID ${item.id_barang} tidak ditemukan`);
           }
           if (Number(bRows[0].stok_gudang || 0) < Number(item.jumlah || 0)) {
-            throw new Error(`Stok gudang tidak mencukupi untuk mutasi ${bRows[0].nama_barang}`);
+            throw createHttpError(400, `Stok gudang tidak mencukupi untuk mutasi ${bRows[0].nama_barang}`);
           }
           await connection.execute(
             `UPDATE Barang SET stok_gudang = stok_gudang - ?, ${kolomTujuan} = ${kolomTujuan} + ? WHERE id_barang = ?`,
@@ -284,11 +296,14 @@ exports.updateStatus = async (req, res) => {
     res.status(200).json({ message: "Status berhasil diupdate" });
   } catch (error) {
     await connection.rollback();
+    if (error.statusCode && error.statusCode < 500) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
     console.error(error);
     if (error.message === "Pembelian tidak ditemukan") {
         return res.status(404).json({ message: error.message });
     }
-    res.status(500).json({ message: 'Terjadi kesalahan saat mengupdate status' });
+    res.status(500).json({ message: 'Terjadi kesalahan pada server saat memperbarui status pembelian.' });
   } finally {
     connection.release();
   }
