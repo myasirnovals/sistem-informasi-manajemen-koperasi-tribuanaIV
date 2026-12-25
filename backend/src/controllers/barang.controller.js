@@ -1,10 +1,29 @@
 const crypto = require('crypto');
 const db = require('../config/db');
 const { migrateMutasiStok } = require('../../migrations/migration_mutasi_stok');
+const { migrateSchemaSync } = require('../../migrations/migration_schema_sync');
 
 const VALID_MUTASI_TUJUAN = {
   Swalayan: 'stok_swalayan',
   Grosir: 'stok_grosir'
+};
+
+const VALID_LOKASI_STOK = {
+  Gudang: 'stok_gudang',
+  Swalayan: 'stok_swalayan',
+  Grosir: 'stok_grosir'
+};
+
+const VALID_PENYESUAIAN_JENIS = ['Stock Opname', 'Barang Rusak', 'Kedaluwarsa'];
+const VALID_RUSAK_JENIS = ['Barang Rusak', 'Kedaluwarsa'];
+
+const generateKodePenyesuaian = (prefix = 'OPN') => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `${prefix}-${y}${m}${d}-${suffix}`;
 };
 
 /**
@@ -604,6 +623,346 @@ const getRiwayatPembelianBarang = async (req, res) => {
   }
 };
 
+/**
+ * Retrieve active items whose warehouse/retail/wholesale stock is at or below stok_minimal.
+ */
+const getPeringatanStok = async (req, res) => {
+  try {
+    const rawLokasi = req.query?.lokasi ? String(req.query.lokasi).trim() : '';
+    if (rawLokasi && !VALID_LOKASI_STOK[rawLokasi]) {
+      return res.status(400).json({ message: 'Filter lokasi harus Gudang, Swalayan, atau Grosir' });
+    }
+
+    let whereStockClause = '(stok_gudang <= stok_minimal OR stok_swalayan <= stok_minimal OR stok_grosir <= stok_minimal)';
+    if (rawLokasi) {
+      const col = VALID_LOKASI_STOK[rawLokasi];
+      whereStockClause = `${col} <= stok_minimal`;
+    }
+
+    const [rows] = await db.execute(
+      `SELECT id_barang, nama_barang, barcode, golongan,
+              stok_gudang, stok_swalayan, stok_grosir, stok_minimal,
+              satuan_swalayan, satuan_grosir
+       FROM barang
+       WHERE is_active = 1 AND ${whereStockClause}
+       ORDER BY LEAST(stok_gudang, stok_swalayan, stok_grosir) ASC, nama_barang ASC`
+    );
+
+    const data = rows.map((row) => {
+      const min = Number(row.stok_minimal || 0);
+      const lokasiMenipis = [];
+      if (Number(row.stok_gudang) <= min) lokasiMenipis.push('Gudang');
+      if (Number(row.stok_swalayan) <= min) lokasiMenipis.push('Swalayan');
+      if (Number(row.stok_grosir) <= min) lokasiMenipis.push('Grosir');
+      const isHabis = Number(row.stok_gudang) <= 0 || Number(row.stok_swalayan) <= 0 || Number(row.stok_grosir) <= 0;
+      return {
+        ...row,
+        lokasi_menipis: lokasiMenipis,
+        status_peringatan: isHabis ? 'Habis' : 'Menipis'
+      };
+    });
+
+    res.status(200).json({
+      total_peringatan: data.length,
+      lokasi: rawLokasi || 'Semua',
+      data
+    });
+  } catch (error) {
+    console.error('Error fetching peringatan stok:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan internal' });
+  }
+};
+
+/**
+ * Retrieve Stock Opname and damaged/expired stock write-off history.
+ */
+const getRiwayatPenyesuaianStok = async (req, res) => {
+  try {
+    const rawJenis = req.query?.jenis ? String(req.query.jenis).trim() : '';
+    const rawLokasi = req.query?.lokasi ? String(req.query.lokasi).trim() : '';
+    const parsedLimit = parseInt(req.query?.limit, 10);
+    const limit = Number.isInteger(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 200) : 50;
+
+    if (rawJenis && !VALID_PENYESUAIAN_JENIS.includes(rawJenis)) {
+      return res.status(400).json({ message: 'Filter jenis penyesuaian tidak valid' });
+    }
+    if (rawLokasi && !VALID_LOKASI_STOK[rawLokasi]) {
+      return res.status(400).json({ message: 'Filter lokasi harus Gudang, Swalayan, atau Grosir' });
+    }
+
+    let sql = `
+      SELECT ps.*,
+             COALESCE(p.nama_pengguna, p.username, 'Petugas Gudang') AS nama_petugas
+      FROM penyesuaian_stok ps
+      LEFT JOIN pengguna p ON ps.id_pengguna = p.id_pengguna
+      WHERE 1=1
+    `;
+    const params = [];
+    if (rawJenis) {
+      sql += ' AND ps.jenis_penyesuaian = ?';
+      params.push(rawJenis);
+    }
+    if (rawLokasi) {
+      sql += ' AND ps.lokasi = ?';
+      params.push(rawLokasi);
+    }
+    sql += ' ORDER BY ps.created_at DESC, ps.id_penyesuaian DESC LIMIT ?';
+    params.push(limit);
+
+    let rows;
+    try {
+      [rows] = await db.execute(sql, params);
+    } catch (err) {
+      if (err && err.code === 'ER_NO_SUCH_TABLE') {
+        await migrateSchemaSync();
+        [rows] = await db.execute(sql, params);
+      } else {
+        throw err;
+      }
+    }
+
+    res.status(200).json({
+      total: rows.length,
+      data: rows
+    });
+  } catch (error) {
+    console.error('Error fetching riwayat penyesuaian stok:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan internal' });
+  }
+};
+
+/**
+ * Record physical Stock Opname count and atomically synchronize target location stock.
+ */
+const createStockOpname = async (req, res) => {
+  const { id_barang, lokasi, stok_fisik, alasan } = req.body || {};
+  const barangId = Number(id_barang);
+  const cleanLokasi = lokasi ? String(lokasi).trim() : '';
+  const stokFisik = Number(stok_fisik);
+  const cleanAlasan = alasan !== undefined && alasan !== null ? String(alasan).trim() : '';
+
+  if (!Number.isInteger(barangId) || barangId <= 0) {
+    return res.status(400).json({ message: 'ID barang wajib berupa bilangan bulat positif' });
+  }
+  const targetCol = VALID_LOKASI_STOK[cleanLokasi];
+  if (!targetCol) {
+    return res.status(400).json({ message: 'Lokasi stok wajib Gudang, Swalayan, atau Grosir' });
+  }
+  if (stok_fisik === '' || stok_fisik === null || stok_fisik === undefined || !Number.isInteger(stokFisik) || stokFisik < 0) {
+    return res.status(400).json({ message: 'Stok fisik harus berupa bilangan bulat >= 0' });
+  }
+  if (!cleanAlasan) {
+    return res.status(400).json({ message: 'Alasan atau catatan Stock Opname wajib diisi' });
+  }
+
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    const [rows] = await connection.query(
+      'SELECT id_barang, nama_barang, barcode, stok_gudang, stok_swalayan, stok_grosir FROM barang WHERE id_barang = ? AND is_active = 1 FOR UPDATE',
+      [barangId]
+    );
+    if (rows.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({ message: 'Barang tidak ditemukan atau sudah tidak aktif' });
+    }
+
+    const item = rows[0];
+    const stokSistem = Number(item[targetCol] || 0);
+    const selisih = stokFisik - stokSistem;
+    const kodePenyesuaian = generateKodePenyesuaian('OPN');
+    const idPengguna = req.user?.id_pengguna || null;
+
+    await connection.query(
+      `UPDATE barang SET ${targetCol} = ? WHERE id_barang = ?`,
+      [stokFisik, barangId]
+    );
+
+    const insertSql = `
+      INSERT INTO penyesuaian_stok
+        (kode_penyesuaian, jenis_penyesuaian, id_barang, snapshot_nama_barang, snapshot_barcode, lokasi, stok_sistem, stok_fisik, selisih, tanggal_kedaluwarsa, alasan, id_pengguna)
+      VALUES (?, 'Stock Opname', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+    `;
+    const insertParams = [
+      kodePenyesuaian,
+      barangId,
+      item.nama_barang,
+      item.barcode || null,
+      cleanLokasi,
+      stokSistem,
+      stokFisik,
+      selisih,
+      cleanAlasan,
+      idPengguna
+    ];
+
+    let insertResult;
+    try {
+      [insertResult] = await connection.query(insertSql, insertParams);
+    } catch (err) {
+      if (err && err.code === 'ER_NO_SUCH_TABLE') {
+        await migrateSchemaSync(connection);
+        [insertResult] = await connection.query(insertSql, insertParams);
+      } else {
+        throw err;
+      }
+    }
+
+    await connection.commit();
+    res.status(201).json({
+      message: `Stock Opname ${item.nama_barang} (${cleanLokasi}) berhasil disimpan dengan selisih ${selisih >= 0 ? `+${selisih}` : selisih}.`,
+      data: {
+        id_penyesuaian: insertResult.insertId,
+        kode_penyesuaian: kodePenyesuaian,
+        jenis_penyesuaian: 'Stock Opname',
+        id_barang: barangId,
+        nama_barang: item.nama_barang,
+        barcode: item.barcode || null,
+        lokasi: cleanLokasi,
+        stok_sistem: stokSistem,
+        stok_fisik: stokFisik,
+        selisih,
+        alasan: cleanAlasan
+      }
+    });
+  } catch (error) {
+    await connection.rollback();
+    console.error('Error in createStockOpname:', error);
+    res.status(500).json({ message: 'Gagal menyimpan hasil Stock Opname' });
+  } finally {
+    connection.release();
+  }
+};
+
+/**
+ * Record damaged or expired goods write-off and atomically deduct stock.
+ */
+const catatBarangRusak = async (req, res) => {
+  const { id_barang, lokasi, jumlah, jenis = 'Barang Rusak', alasan, tanggal_kedaluwarsa = null } = req.body || {};
+  const barangId = Number(id_barang);
+  const cleanLokasi = lokasi ? String(lokasi).trim() : '';
+  const jumlahNum = Number(jumlah);
+  const cleanJenis = jenis ? String(jenis).trim() : 'Barang Rusak';
+  const cleanAlasan = alasan !== undefined && alasan !== null ? String(alasan).trim() : '';
+  const cleanExpDate = tanggal_kedaluwarsa && String(tanggal_kedaluwarsa).trim() !== ''
+    ? String(tanggal_kedaluwarsa).trim()
+    : null;
+
+  if (!Number.isInteger(barangId) || barangId <= 0) {
+    return res.status(400).json({ message: 'ID barang wajib berupa bilangan bulat positif' });
+  }
+  const targetCol = VALID_LOKASI_STOK[cleanLokasi];
+  if (!targetCol) {
+    return res.status(400).json({ message: 'Lokasi stok wajib Gudang, Swalayan, atau Grosir' });
+  }
+  if (!Number.isInteger(jumlahNum) || jumlahNum <= 0) {
+    return res.status(400).json({ message: 'Jumlah barang rusak/kedaluwarsa harus berupa bilangan bulat lebih dari 0' });
+  }
+  if (!VALID_RUSAK_JENIS.includes(cleanJenis)) {
+    return res.status(400).json({ message: 'Jenis penghapusan harus Barang Rusak atau Kedaluwarsa' });
+  }
+  if (!cleanAlasan) {
+    return res.status(400).json({ message: 'Alasan pencatatan barang rusak/kedaluwarsa wajib diisi' });
+  }
+  if (cleanExpDate !== null) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanExpDate) || Number.isNaN(new Date(`${cleanExpDate}T00:00:00Z`).getTime())) {
+      return res.status(400).json({ message: 'Format tanggal kedaluwarsa harus YYYY-MM-DD' });
+    }
+  }
+
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    const [rows] = await connection.query(
+      'SELECT id_barang, nama_barang, barcode, stok_gudang, stok_swalayan, stok_grosir FROM barang WHERE id_barang = ? AND is_active = 1 FOR UPDATE',
+      [barangId]
+    );
+    if (rows.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({ message: 'Barang tidak ditemukan atau sudah tidak aktif' });
+    }
+
+    const item = rows[0];
+    const stokSistem = Number(item[targetCol] || 0);
+    if (stokSistem < jumlahNum) {
+      await connection.rollback();
+      return res.status(400).json({
+        message: `Stok ${cleanLokasi} saat ini (${stokSistem}) tidak mencukupi untuk penghapusan ${jumlahNum} unit.`
+      });
+    }
+
+    const stokFisik = stokSistem - jumlahNum;
+    const selisih = -jumlahNum;
+    const prefix = cleanJenis === 'Kedaluwarsa' ? 'KDL' : 'RSK';
+    const kodePenyesuaian = generateKodePenyesuaian(prefix);
+    const idPengguna = req.user?.id_pengguna || null;
+
+    await connection.query(
+      `UPDATE barang SET ${targetCol} = ? WHERE id_barang = ?`,
+      [stokFisik, barangId]
+    );
+
+    const insertSql = `
+      INSERT INTO penyesuaian_stok
+        (kode_penyesuaian, jenis_penyesuaian, id_barang, snapshot_nama_barang, snapshot_barcode, lokasi, stok_sistem, stok_fisik, selisih, tanggal_kedaluwarsa, alasan, id_pengguna)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `;
+    const insertParams = [
+      kodePenyesuaian,
+      cleanJenis,
+      barangId,
+      item.nama_barang,
+      item.barcode || null,
+      cleanLokasi,
+      stokSistem,
+      stokFisik,
+      selisih,
+      cleanExpDate,
+      cleanAlasan,
+      idPengguna
+    ];
+
+    let insertResult;
+    try {
+      [insertResult] = await connection.query(insertSql, insertParams);
+    } catch (err) {
+      if (err && err.code === 'ER_NO_SUCH_TABLE') {
+        await migrateSchemaSync(connection);
+        [insertResult] = await connection.query(insertSql, insertParams);
+      } else {
+        throw err;
+      }
+    }
+
+    await connection.commit();
+    res.status(201).json({
+      message: `${cleanJenis} sebanyak ${jumlahNum} unit untuk ${item.nama_barang} (${cleanLokasi}) berhasil dicatat.`,
+      data: {
+        id_penyesuaian: insertResult.insertId,
+        kode_penyesuaian: kodePenyesuaian,
+        jenis_penyesuaian: cleanJenis,
+        id_barang: barangId,
+        nama_barang: item.nama_barang,
+        barcode: item.barcode || null,
+        lokasi: cleanLokasi,
+        stok_sistem: stokSistem,
+        stok_fisik: stokFisik,
+        selisih,
+        tanggal_kedaluwarsa: cleanExpDate,
+        alasan: cleanAlasan
+      }
+    });
+  } catch (error) {
+    await connection.rollback();
+    console.error('Error in catatBarangRusak:', error);
+    res.status(500).json({ message: 'Gagal mencatat barang rusak/kedaluwarsa' });
+  } finally {
+    connection.release();
+  }
+};
+
 module.exports = {
   getAllBarang,
   getBarangById,
@@ -614,5 +973,9 @@ module.exports = {
   getRiwayatMutasi,
   getMutasiById,
   getBarangBelumDiset,
-  getRiwayatPembelianBarang
+  getRiwayatPembelianBarang,
+  getPeringatanStok,
+  getRiwayatPenyesuaianStok,
+  createStockOpname,
+  catatBarangRusak
 };

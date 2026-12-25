@@ -41,13 +41,15 @@ const getDashboardData = async (req, res) => {
 
     const queryStok = `
       SELECT 
+        id_barang,
         nama_barang as nama,
         barcode as kode,
+        stok_gudang,
         stok_swalayan,
         stok_grosir,
         stok_minimal as min
       FROM barang 
-      WHERE is_active = 1 AND (stok_swalayan <= stok_minimal OR stok_grosir <= stok_minimal)
+      WHERE is_active = 1 AND (stok_gudang <= stok_minimal OR stok_swalayan <= stok_minimal OR stok_grosir <= stok_minimal)
       ORDER BY nama_barang ASC
     `;
     const [peringatanStok] = await db.execute(queryStok);

@@ -314,4 +314,29 @@ CREATE TABLE `klaim_voucher_bulanan` (
   CONSTRAINT `fk_klaim_petugas` FOREIGN KEY (`id_petugas`) REFERENCES `pengguna` (`id_pengguna`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+DROP TABLE IF EXISTS penyesuaian_stok;
+CREATE TABLE `penyesuaian_stok` (
+  `id_penyesuaian` int NOT NULL AUTO_INCREMENT,
+  `kode_penyesuaian` varchar(40) NOT NULL,
+  `jenis_penyesuaian` enum('Stock Opname','Barang Rusak','Kedaluwarsa') NOT NULL,
+  `id_barang` int DEFAULT NULL,
+  `snapshot_nama_barang` varchar(150) NOT NULL,
+  `snapshot_barcode` varchar(100) DEFAULT NULL,
+  `lokasi` enum('Gudang','Swalayan','Grosir') NOT NULL,
+  `stok_sistem` int NOT NULL,
+  `stok_fisik` int NOT NULL,
+  `selisih` int NOT NULL,
+  `tanggal_kedaluwarsa` date DEFAULT NULL,
+  `alasan` text NOT NULL,
+  `id_pengguna` int DEFAULT NULL,
+  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id_penyesuaian`),
+  UNIQUE KEY `uq_kode_penyesuaian` (`kode_penyesuaian`),
+  KEY `idx_penyesuaian_created` (`created_at`),
+  KEY `idx_penyesuaian_barang` (`id_barang`),
+  KEY `idx_penyesuaian_jenis` (`jenis_penyesuaian`),
+  CONSTRAINT `fk_penyesuaian_barang` FOREIGN KEY (`id_barang`) REFERENCES `barang` (`id_barang`) ON DELETE SET NULL,
+  CONSTRAINT `fk_penyesuaian_pengguna` FOREIGN KEY (`id_pengguna`) REFERENCES `pengguna` (`id_pengguna`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS=1;
