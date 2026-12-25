@@ -2,6 +2,9 @@ const bcrypt = require('bcrypt');
 const db = require('../config/db');
 const { prepareSupervisorPinForRole } = require('../utils/supervisorPin');
 
+const VALID_USERNAME_REGEX = /^[A-Za-z0-9._-]{3,50}$/;
+const HTML_TAG_PATTERN = /[<>]/;
+
 // Get all users
 const getAllUsers = async (req, res) => {
   try {
@@ -52,14 +55,27 @@ const updateUser = async (req, res) => {
       return res.status(400).json({ message: 'Username, nama pengguna, dan role wajib diisi' });
     }
 
+    const cleanUsername = String(username).trim();
+    const cleanNama = String(nama_pengguna).trim();
+
+    if (!VALID_USERNAME_REGEX.test(cleanUsername)) {
+      return res.status(400).json({ message: 'Username hanya boleh berisi huruf, angka, titik, garis bawah, atau hubung (3-50 karakter tanpa spasi)' });
+    }
+    if (!cleanNama || HTML_TAG_PATTERN.test(cleanNama)) {
+      return res.status(400).json({ message: 'Nama pengguna tidak valid' });
+    }
+    if (password !== undefined && password !== null && String(password) !== '' && String(password).length < 6) {
+      return res.status(400).json({ message: 'Password minimal 6 karakter' });
+    }
+
     // Check if another user has the same username
-    const [existingRows] = await db.execute('SELECT id_pengguna FROM Pengguna WHERE username = ? AND id_pengguna != ?', [username, id]);
+    const [existingRows] = await db.execute('SELECT id_pengguna FROM Pengguna WHERE username = ? AND id_pengguna != ?', [cleanUsername, id]);
     if (existingRows.length > 0) {
       return res.status(400).json({ message: 'Username sudah digunakan oleh pengguna lain' });
     }
 
     const setClauses = ['username = ?', 'nama_pengguna = ?', 'id_role = ?'];
-    const params = [username, nama_pengguna, id_role];
+    const params = [cleanUsername, cleanNama, id_role];
 
     if (password) {
       const hashedPassword = await bcrypt.hash(password, 10);
