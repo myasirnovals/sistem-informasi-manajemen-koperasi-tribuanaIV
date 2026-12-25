@@ -126,7 +126,7 @@ test('supplierController [Positif & Negatif]: validasi nama 400, create 201, upd
     { executeImpl: async () => [{ insertId: 10 }] },
     async () => {
       const resOk = createMockRes();
-      await supplierController.createSupplier({ body: { nama_supplier: 'PT Sumber Makmur', kontak: '0812' } }, resOk);
+      await supplierController.createSupplier({ body: { nama_supplier: 'PT Sumber Makmur', kontak: '081234567890' } }, resOk);
       assert.equal(resOk.statusCode, 201);
       assert.equal(resOk.body.id, 10);
     }
