@@ -529,9 +529,37 @@ test('pembelianController.createPembelian: menolak item kosong (400) dan id_bara
       },
       res
     );
-    assert.equal(res.statusCode, 500);
+    assert.equal(res.statusCode, 404);
     assert.equal(rolledBack, true);
     assert.match(res.body.message, /tidak ditemukan/);
+  });
+});
+
+test('pembelian & transaksi [Issue #38]: error DB tak terduga mengembalikan 500 aman tanpa membocorkan error.message mentah', async () => {
+  const mockErrConn = {
+    async beginTransaction() {},
+    async rollback() {},
+    release() {},
+    async execute() {
+      throw new Error('ECONNRESET: raw SQL pool dump leaked');
+    },
+  };
+  await withStubbedDb({ getConnectionImpl: async () => mockErrConn }, async () => {
+    const rTrx = createMockRes();
+    await transaksiController.createTransaksi(
+      { user: { id_pengguna: 2 }, body: { jenis_transaksi: 'Swalayan', items: [{ id_barang: 1, quantity: 1 }] } },
+      rTrx
+    );
+    assert.equal(rTrx.statusCode, 500);
+    assert.equal(rTrx.body.message.includes('ECONNRESET'), false);
+
+    const rPo = createMockRes();
+    await pembelianController.createPembelian(
+      { user: { id_pengguna: 4 }, body: { kategori: 'Swalayan', id_supplier: 1, items: [{ id_barang: 1, jumlah: 2, harga_satuan: 1000 }] } },
+      rPo
+    );
+    assert.equal(rPo.statusCode, 500);
+    assert.equal(rPo.body.message.includes('ECONNRESET'), false);
   });
 });
 

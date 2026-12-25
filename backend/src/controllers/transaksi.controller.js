@@ -184,7 +184,7 @@ const createTransaksi = async (req, res) => {
     }
     res.status(statusCode).json({
       message: statusCode >= 500
-        ? (error.message || 'Terjadi kesalahan pada server internal')
+        ? 'Terjadi kesalahan pada server saat memproses transaksi.'
         : error.message
     });
   } finally {
@@ -333,7 +333,7 @@ const voidItemKeranjang = async (req, res) => {
     });
   } catch (error) {
     console.error('Error void item keranjang:', error);
-    res.status(500).json({ message: error.message || 'Terjadi kesalahan internal' });
+    res.status(500).json({ message: 'Terjadi kesalahan pada server saat mencatat void item.' });
   }
 };
 
@@ -455,7 +455,7 @@ const voidTransaksi = async (req, res) => {
   } catch (error) {
     if (connection) await connection.rollback();
     console.error('Error void transaksi:', error);
-    res.status(500).json({ message: error.message || 'Terjadi kesalahan internal' });
+    res.status(500).json({ message: 'Terjadi kesalahan pada server saat membatalkan transaksi.' });
   } finally {
     if (connection) connection.release();
   }
