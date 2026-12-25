@@ -42,8 +42,8 @@ exports.getAllSuppliers = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: error.message });
+    console.error('Error fetching suppliers:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan pada server saat mengambil data supplier.' });
   }
 };
 
@@ -54,8 +54,8 @@ exports.getSupplierById = async (req, res) => {
     if (results.length === 0) return res.status(404).json({ message: 'Supplier tidak ditemukan' });
     res.json(results[0]);
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: error.message });
+    console.error('Error fetching supplier by id:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan pada server saat mengambil detail supplier.' });
   }
 };
 
@@ -110,8 +110,11 @@ exports.createSupplier = async (req, res) => {
     );
     res.status(201).json({ id: result.insertId, message: 'Supplier berhasil ditambahkan' });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: error.message });
+    console.error('Error creating supplier:', error);
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ message: 'Data supplier sudah terdaftar.' });
+    }
+    res.status(500).json({ message: 'Terjadi kesalahan pada server saat menambahkan supplier.' });
   }
 };
 
@@ -129,8 +132,8 @@ exports.updateSupplier = async (req, res) => {
     if (result.affectedRows === 0) return res.status(404).json({ message: 'Supplier tidak ditemukan' });
     res.json({ message: 'Supplier berhasil diupdate' });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: error.message });
+    console.error('Error updating supplier:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan pada server saat memperbarui data supplier.' });
   }
 };
 
@@ -141,8 +144,8 @@ exports.deleteSupplier = async (req, res) => {
     if (result.affectedRows === 0) return res.status(404).json({ message: 'Supplier tidak ditemukan' });
     res.json({ message: 'Supplier berhasil dinonaktifkan (soft delete)' });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: error.message });
+    console.error('Error deleting supplier:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan pada server saat menghapus supplier.' });
   }
 };
 
@@ -158,8 +161,8 @@ exports.getRiwayatBarangSupplier = async (req, res) => {
     const ids = results.map(r => r.id_barang);
     res.json(ids);
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: error.message });
+    console.error('Error fetching riwayat barang supplier:', error);
+    res.status(500).json({ message: 'Terjadi kesalahan pada server saat mengambil riwayat barang supplier.' });
   }
 };
 
