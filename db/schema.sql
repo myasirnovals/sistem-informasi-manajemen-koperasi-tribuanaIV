@@ -286,11 +286,13 @@ CREATE TABLE `log_distribusi_voucher` (
   `id_log` int NOT NULL AUTO_INCREMENT,
   `tanggal_distribusi` datetime DEFAULT CURRENT_TIMESTAMP,
   `bulan_tahun` varchar(50) DEFAULT NULL,
+  `periode_key` varchar(7) DEFAULT NULL,
   `jumlah_penerima` int DEFAULT '0',
   `total_nominal` decimal(15,2) DEFAULT '0.00',
   `metode` enum('Otomatis','Manual') DEFAULT 'Manual',
   `eksekutor` varchar(100) DEFAULT 'Sistem',
-  PRIMARY KEY (`id_log`)
+  PRIMARY KEY (`id_log`),
+  UNIQUE KEY `uq_periode_distribusi` (`periode_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 SET FOREIGN_KEY_CHECKS=1;

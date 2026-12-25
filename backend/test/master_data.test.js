@@ -278,4 +278,33 @@ test('voucherController [Positif, Negatif & BVA]: clamp tanggal 1-28, tolak jika
     await voucherController.distribusiVoucher({ body: {}, user: { username: 'admin_sistem' } }, resZero);
     assert.equal(resZero.statusCode, 400);
   });
+
+  // Negatif [US-22 #28]: distribusi ganda dalam periode bulan yang sama ditolak 400
+  let dupRolledBack = false;
+  const mockDupConn = {
+    async beginTransaction() {},
+    async commit() { throw new Error('Should not commit duplicate period distribution'); },
+    async rollback() { dupRolledBack = true; },
+    release() {},
+    async query(sql) {
+      if (sql.includes('SELECT * FROM pengaturan_voucher')) {
+        return [[{ id: 1, tanggal_distribusi: 1, nominal_voucher: 100000, is_otomatis: 'aktif', terakhir_distribusi: new Date() }]];
+      }
+      if (sql.includes('SELECT id_log FROM log_distribusi_voucher')) {
+        return [[{ id_log: 7 }]];
+      }
+      return [[]];
+    }
+  };
+  await withStubbedDb({ getConnectionImpl: async () => mockDupConn }, async () => {
+    const resDupPeriod = createMockRes();
+    await voucherController.distribusiVoucher({ body: {}, user: { username: 'admin_sistem' } }, resDupPeriod);
+    assert.equal(resDupPeriod.statusCode, 400);
+    assert.match(resDupPeriod.body.message, /sudah pernah didistribusikan/i);
+    assert.equal(dupRolledBack, true);
+
+    const resNegNom = createMockRes();
+    await voucherController.updatePengaturanVoucher({ body: { tanggal_distribusi: 5, nominal_voucher: -50000 } }, resNegNom);
+    assert.equal(resNegNom.statusCode, 400);
+  });
 });

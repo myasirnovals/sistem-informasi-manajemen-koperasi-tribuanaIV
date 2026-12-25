@@ -1,41 +1,123 @@
 const pool = require('../config/db');
+const { migrateSchemaSync } = require('../../migrations/migration_schema_sync');
 
-// Helper untuk inisialisasi tabel voucher jika belum ada
-const initVoucherTables = async (connection) => {
-  await connection.query(`
-    CREATE TABLE IF NOT EXISTS pengaturan_voucher (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      tanggal_distribusi INT DEFAULT 1,
-      nominal_voucher DECIMAL(15,2) DEFAULT 100000,
-      is_otomatis ENUM('aktif', 'nonaktif') DEFAULT 'aktif',
-      terakhir_distribusi DATE NULL,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    )
-  `);
+let voucherSchemaChecked = false;
 
-  const [settings] = await connection.query('SELECT * FROM pengaturan_voucher LIMIT 1');
-  if (settings.length === 0) {
-    await connection.query("INSERT INTO pengaturan_voucher (tanggal_distribusi, nominal_voucher, is_otomatis) VALUES (1, 100000, 'aktif')");
+const ensureVoucherReady = async (connection) => {
+  if (!voucherSchemaChecked) {
+    try {
+      const [settings] = await connection.query('SELECT id FROM pengaturan_voucher LIMIT 1');
+      if (settings.length === 0) {
+        await connection.query(
+          "INSERT INTO pengaturan_voucher (tanggal_distribusi, nominal_voucher, is_otomatis) VALUES (1, 100000, 'aktif')"
+        );
+      }
+      voucherSchemaChecked = true;
+    } catch (err) {
+      if (err && (err.code === 'ER_NO_SUCH_TABLE' || err.code === 'ER_BAD_FIELD_ERROR')) {
+        await migrateSchemaSync(connection);
+        const [settings] = await connection.query('SELECT id FROM pengaturan_voucher LIMIT 1');
+        if (settings.length === 0) {
+          await connection.query(
+            "INSERT INTO pengaturan_voucher (tanggal_distribusi, nominal_voucher, is_otomatis) VALUES (1, 100000, 'aktif')"
+          );
+        }
+        voucherSchemaChecked = true;
+      } else {
+        throw err;
+      }
+    }
   }
+};
 
-  await connection.query(`
-    CREATE TABLE IF NOT EXISTS log_distribusi_voucher (
-      id_log INT AUTO_INCREMENT PRIMARY KEY,
-      tanggal_distribusi DATETIME DEFAULT CURRENT_TIMESTAMP,
-      bulan_tahun VARCHAR(50),
-      jumlah_penerima INT DEFAULT 0,
-      total_nominal DECIMAL(15,2) DEFAULT 0,
-      metode ENUM('Otomatis', 'Manual') DEFAULT 'Manual',
-      eksekutor VARCHAR(100) DEFAULT 'Sistem'
-    )
-  `);
+const formatPeriodeVoucher = (date = new Date()) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const periodeKey = `${year}-${month}`;
+  const namaBulan = date.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+  const formattedBulan = namaBulan.charAt(0).toUpperCase() + namaBulan.slice(1);
+  return { periodeKey, formattedBulan };
+};
+
+/**
+ * Execute transactional monthly voucher distribution guarded by row locks and unique period key.
+ */
+const executeVoucherDistribution = async (connection, { metode = 'Manual', eksekutorName = 'Sistem', now = new Date() }) => {
+  await connection.beginTransaction();
+  try {
+    const [settings] = await connection.query('SELECT * FROM pengaturan_voucher LIMIT 1 FOR UPDATE');
+    const setting = settings[0] || { nominal_voucher: 100000, terakhir_distribusi: null };
+    const nominal = parseFloat(setting.nominal_voucher || 100000);
+    const { periodeKey, formattedBulan } = formatPeriodeVoucher(now);
+
+    const lastDist = setting.terakhir_distribusi ? new Date(setting.terakhir_distribusi) : null;
+    const sameMonthSetting =
+      lastDist &&
+      lastDist.getMonth() === now.getMonth() &&
+      lastDist.getFullYear() === now.getFullYear();
+
+    const [existingPeriodLogs] = await connection.query(
+      'SELECT id_log FROM log_distribusi_voucher WHERE periode_key = ? LIMIT 1',
+      [periodeKey]
+    );
+
+    if (sameMonthSetting || existingPeriodLogs.length > 0) {
+      await connection.rollback();
+      return {
+        status: 'already_distributed',
+        periodeKey,
+        formattedBulan
+      };
+    }
+
+    const [activeAnggota] = await connection.query(
+      'SELECT COUNT(*) as count FROM anggota WHERE is_active = 1 FOR UPDATE'
+    );
+    const totalPenerima = Number(activeAnggota[0]?.count || 0);
+
+    if (totalPenerima === 0) {
+      await connection.rollback();
+      return { status: 'no_active_members' };
+    }
+
+    await connection.query(
+      'UPDATE anggota SET saldo_voucher = saldo_voucher + ? WHERE is_active = 1',
+      [nominal]
+    );
+
+    const totalNominalDistribusi = totalPenerima * nominal;
+    await connection.query(
+      `INSERT INTO log_distribusi_voucher (tanggal_distribusi, bulan_tahun, periode_key, jumlah_penerima, total_nominal, metode, eksekutor)
+       VALUES (NOW(), ?, ?, ?, ?, ?, ?)`,
+      [formattedBulan, periodeKey, totalPenerima, totalNominalDistribusi, metode, eksekutorName]
+    );
+
+    await connection.query('UPDATE pengaturan_voucher SET terakhir_distribusi = CURDATE() WHERE id = 1');
+    await connection.commit();
+
+    return {
+      status: 'distributed',
+      nominal,
+      totalPenerima,
+      totalNominalDistribusi,
+      periodeKey,
+      formattedBulan
+    };
+  } catch (err) {
+    await connection.rollback();
+    if (err && err.code === 'ER_DUP_ENTRY') {
+      const { periodeKey, formattedBulan } = formatPeriodeVoucher(now);
+      return { status: 'already_distributed', periodeKey, formattedBulan };
+    }
+    throw err;
+  }
 };
 
 // GET /api/voucher/pengaturan
 exports.getPengaturanVoucher = async (req, res) => {
   const connection = await pool.getConnection();
   try {
-    await initVoucherTables(connection);
+    await ensureVoucherReady(connection);
 
     const [settings] = await connection.query('SELECT * FROM pengaturan_voucher LIMIT 1');
     const [stats] = await connection.query(`
@@ -65,21 +147,28 @@ exports.getPengaturanVoucher = async (req, res) => {
 exports.updatePengaturanVoucher = async (req, res) => {
   const connection = await pool.getConnection();
   try {
-    await initVoucherTables(connection);
+    await ensureVoucherReady(connection);
 
     let { tanggal_distribusi, nominal_voucher, is_otomatis } = req.body;
-    tanggal_distribusi = parseInt(tanggal_distribusi) || 1;
+    tanggal_distribusi = parseInt(tanggal_distribusi, 10) || 1;
     if (tanggal_distribusi < 1) tanggal_distribusi = 1;
     if (tanggal_distribusi > 28) tanggal_distribusi = 28;
 
-    nominal_voucher = parseFloat(nominal_voucher) || 100000;
+    const rawNominal = nominal_voucher === undefined || nominal_voucher === null || nominal_voucher === ''
+      ? 100000
+      : Number(nominal_voucher);
+    if (!Number.isFinite(rawNominal) || rawNominal <= 0) {
+      return res.status(400).json({ message: 'Nominal voucher harus lebih besar dari 0' });
+    }
+
     is_otomatis = is_otomatis === 'nonaktif' ? 'nonaktif' : 'aktif';
 
-    await connection.query(`
-      UPDATE pengaturan_voucher 
-      SET tanggal_distribusi = ?, nominal_voucher = ?, is_otomatis = ?
-      WHERE id = 1
-    `, [tanggal_distribusi, nominal_voucher, is_otomatis]);
+    await connection.query(
+      `UPDATE pengaturan_voucher 
+       SET tanggal_distribusi = ?, nominal_voucher = ?, is_otomatis = ?
+       WHERE id = 1`,
+      [tanggal_distribusi, rawNominal, is_otomatis]
+    );
 
     res.json({ message: 'Pengaturan distribusi voucher berhasil diperbarui' });
   } catch (error) {
@@ -94,7 +183,7 @@ exports.updatePengaturanVoucher = async (req, res) => {
 exports.getRiwayatDistribusi = async (req, res) => {
   const connection = await pool.getConnection();
   try {
-    await initVoucherTables(connection);
+    await ensureVoucherReady(connection);
     const [rows] = await connection.query('SELECT * FROM log_distribusi_voucher ORDER BY tanggal_distribusi DESC LIMIT 50');
     res.json({ data: rows });
   } catch (error) {
@@ -109,57 +198,31 @@ exports.getRiwayatDistribusi = async (req, res) => {
 exports.distribusiVoucher = async (req, res) => {
   const connection = await pool.getConnection();
   try {
-    await initVoucherTables(connection);
-    await connection.beginTransaction();
+    await ensureVoucherReady(connection);
 
-    const [settings] = await connection.query('SELECT * FROM pengaturan_voucher LIMIT 1');
-    const nominal = settings[0] ? parseFloat(settings[0].nominal_voucher) : 100000;
+    const eksekutorName = req.user?.nama_pengguna || req.user?.username || 'Admin';
+    const metode = req.body?.metode || 'Manual';
+    const result = await executeVoucherDistribution(connection, { metode, eksekutorName });
 
-    // Hitung anggota aktif
-    const [activeAnggota] = await connection.query('SELECT COUNT(*) as count FROM anggota WHERE is_active = 1');
-    const totalPenerima = activeAnggota[0].count || 0;
+    if (result.status === 'already_distributed') {
+      return res.status(400).json({
+        message: `Voucher periode ${result.formattedBulan} sudah pernah didistribusikan.`
+      });
+    }
 
-    if (totalPenerima === 0) {
-      await connection.rollback();
+    if (result.status === 'no_active_members') {
       return res.status(400).json({ message: 'Tidak ada anggota aktif untuk dibagikan voucher.' });
     }
 
-    // Tambah jatah voucher ke saldo_voucher seluruh anggota aktif
-    await connection.query(`
-      UPDATE anggota 
-      SET saldo_voucher = saldo_voucher + ?
-      WHERE is_active = 1
-    `, [nominal]);
-
-    const now = new Date();
-    const namaBulan = now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
-    const formattedBulan = namaBulan.charAt(0).toUpperCase() + namaBulan.slice(1);
-    const totalNominalDistribusi = totalPenerima * nominal;
-    const eksekutorName = req.user?.nama_pengguna || req.user?.username || 'Admin';
-    const metode = req.body?.metode || 'Manual';
-
-    // Catat log
-    await connection.query(`
-      INSERT INTO log_distribusi_voucher (tanggal_distribusi, bulan_tahun, jumlah_penerima, total_nominal, metode, eksekutor)
-      VALUES (NOW(), ?, ?, ?, ?, ?)
-    `, [formattedBulan, totalPenerima, totalNominalDistribusi, metode, eksekutorName]);
-
-    // Update terakhir_distribusi
-    await connection.query(`
-      UPDATE pengaturan_voucher SET terakhir_distribusi = CURDATE() WHERE id = 1
-    `);
-
-    await connection.commit();
-    res.status(200).json({ 
-      message: `Voucher bulanan (Rp ${new Intl.NumberFormat('id-ID').format(nominal)}) berhasil didistribusikan ke ${totalPenerima} anggota aktif.`,
+    res.status(200).json({
+      message: `Voucher bulanan (Rp ${new Intl.NumberFormat('id-ID').format(result.nominal)}) berhasil didistribusikan ke ${result.totalPenerima} anggota aktif.`,
       summary: {
-        penerima: totalPenerima,
-        nominalPerPenerima: nominal,
-        totalDistributed: totalNominalDistribusi
+        penerima: result.totalPenerima,
+        nominalPerPenerima: result.nominal,
+        totalDistributed: result.totalNominalDistribusi
       }
     });
   } catch (error) {
-    await connection.rollback();
     console.error('Error in distribusiVoucher:', error);
     res.status(500).json({ message: 'Gagal mendistribusikan voucher' });
   } finally {
@@ -172,7 +235,7 @@ exports.cekDistribusiOtomatisHarian = async () => {
   let connection;
   try {
     connection = await pool.getConnection();
-    await initVoucherTables(connection);
+    await ensureVoucherReady(connection);
 
     const [settings] = await connection.query('SELECT * FROM pengaturan_voucher LIMIT 1');
     if (!settings[0] || settings[0].is_otomatis !== 'aktif') return;
@@ -182,38 +245,16 @@ exports.cekDistribusiOtomatisHarian = async () => {
     const targetDay = settings[0].tanggal_distribusi || 1;
 
     if (currentDay === targetDay) {
-      const lastDist = settings[0].terakhir_distribusi ? new Date(settings[0].terakhir_distribusi) : null;
-      const alreadyRunThisMonth = lastDist && lastDist.getMonth() === today.getMonth() && lastDist.getFullYear() === today.getFullYear();
-
-      if (!alreadyRunThisMonth) {
-        console.log(`[VOUCHER AUTO-CRON] Melakukan distribusi voucher otomatis tanggal ${currentDay}...`);
-        
-        await connection.beginTransaction();
-        const nominal = parseFloat(settings[0].nominal_voucher || 100000);
-        const [activeAnggota] = await connection.query('SELECT COUNT(*) as count FROM anggota WHERE is_active = 1');
-        const totalPenerima = activeAnggota[0].count || 0;
-
-        if (totalPenerima > 0) {
-          await connection.query('UPDATE anggota SET saldo_voucher = saldo_voucher + ? WHERE is_active = 1', [nominal]);
-          const namaBulan = today.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
-          const formattedBulan = namaBulan.charAt(0).toUpperCase() + namaBulan.slice(1);
-          const totalNominalDistribusi = totalPenerima * nominal;
-
-          await connection.query(`
-            INSERT INTO log_distribusi_voucher (tanggal_distribusi, bulan_tahun, jumlah_penerima, total_nominal, metode, eksekutor)
-            VALUES (NOW(), ?, ?, ?, 'Otomatis', 'Sistem Otomatis')
-          `, [formattedBulan, totalPenerima, totalNominalDistribusi]);
-
-          await connection.query('UPDATE pengaturan_voucher SET terakhir_distribusi = CURDATE() WHERE id = 1');
-          await connection.commit();
-          console.log(`[VOUCHER AUTO-CRON] Distribusi otomatis berhasil untuk ${totalPenerima} anggota.`);
-        } else {
-          await connection.rollback();
-        }
+      const result = await executeVoucherDistribution(connection, {
+        metode: 'Otomatis',
+        eksekutorName: 'Sistem Otomatis',
+        now: today
+      });
+      if (result.status === 'distributed') {
+        console.log(`[VOUCHER AUTO-CRON] Distribusi otomatis berhasil untuk ${result.totalPenerima} anggota.`);
       }
     }
   } catch (err) {
-    if (connection) await connection.rollback();
     console.error('[VOUCHER AUTO-CRON] Error checking auto distribution:', err);
   } finally {
     if (connection) connection.release();
@@ -237,7 +278,7 @@ exports.triggerAutoDistributionCron = async (req, res) => {
     return res.status(200).json({
       status: 'ok',
       message: 'Pemeriksaan distribusi voucher otomatis selesai dijalankan',
-      timestamp: new Date().toISOString(),
+      timestamp: new Date().toISOString()
     });
   } catch (error) {
     console.error('[VOUCHER CRON ENDPOINT] Error:', error);

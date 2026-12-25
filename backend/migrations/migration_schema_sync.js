@@ -117,6 +117,45 @@ async function migrateSchemaSync(externalConn = null) {
         CONSTRAINT fk_cicilan_hutang FOREIGN KEY (id_hutang) REFERENCES hutang_supplier (id_hutang) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
+
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS pengaturan_voucher (
+        id int NOT NULL AUTO_INCREMENT,
+        tanggal_distribusi int DEFAULT '1',
+        nominal_voucher decimal(15,2) DEFAULT '100000.00',
+        is_otomatis enum('aktif','nonaktif') DEFAULT 'aktif',
+        terakhir_distribusi date DEFAULT NULL,
+        updated_at timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS log_distribusi_voucher (
+        id_log int NOT NULL AUTO_INCREMENT,
+        tanggal_distribusi datetime DEFAULT CURRENT_TIMESTAMP,
+        bulan_tahun varchar(50) DEFAULT NULL,
+        periode_key varchar(7) DEFAULT NULL,
+        jumlah_penerima int DEFAULT '0',
+        total_nominal decimal(15,2) DEFAULT '0.00',
+        metode enum('Otomatis','Manual') DEFAULT 'Manual',
+        eksekutor varchar(100) DEFAULT 'Sistem',
+        PRIMARY KEY (id_log),
+        UNIQUE KEY uq_periode_distribusi (periode_key)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    if (!(await columnExists(connection, 'log_distribusi_voucher', 'periode_key'))) {
+      await connection.query('ALTER TABLE log_distribusi_voucher ADD COLUMN periode_key VARCHAR(7) NULL AFTER bulan_tahun');
+    }
+
+    const [idxRows] = await connection.query(
+      `SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'log_distribusi_voucher' AND INDEX_NAME = 'uq_periode_distribusi'`
+    );
+    if (idxRows.length === 0) {
+      await connection.query('ALTER TABLE log_distribusi_voucher ADD UNIQUE KEY uq_periode_distribusi (periode_key)');
+    }
   } finally {
     if (shouldRelease && connection && typeof connection.release === 'function') {
       connection.release();
