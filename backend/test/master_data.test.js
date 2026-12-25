@@ -53,8 +53,8 @@ test('barangController [Positif & Negatif]: validasi nama wajib 400, duplikat ba
   await withStubbedDb(
     {
       executeImpl: async (sql) => {
-        if (sql.includes('SELECT id_barang FROM Barang')) return [[]];
-        if (sql.includes('INSERT INTO Barang')) return [{ insertId: 25 }];
+        if (sql.includes('SELECT id_barang FROM barang')) return [[]];
+        if (sql.includes('INSERT INTO barang')) return [{ insertId: 25 }];
         throw new Error('Unexpected SQL: ' + sql);
       }
     },
@@ -143,7 +143,7 @@ test('barangController & supplierController [Issue #38]: HTTP 500 tidak membocor
   await withStubbedDb(
     {
       executeImpl: async (sql) => {
-        if (sql.includes('SELECT id_barang FROM Barang')) return [[]];
+        if (sql.includes('SELECT id_barang FROM barang')) return [[]];
         throw new Error("ER_INTERNAL_LEAK: column 'secret_col' unknown in field list");
       }
     },
@@ -191,7 +191,7 @@ test('anggotaController [Positif & Negatif]: create valid/duplikat, dan importAn
     release() {},
     async execute(sql, params) {
       executed.push({ sql, params });
-      if (sql.includes('SELECT nrp FROM Anggota')) return [[{ nrp: '001' }]];
+      if (sql.includes('SELECT nrp FROM anggota')) return [[{ nrp: '001' }]];
       return [{ affectedRows: 1 }];
     }
   };
@@ -213,11 +213,11 @@ test('anggotaController [Positif & Negatif]: create valid/duplikat, dan importAn
     assert.equal(resImport.body.summary.updated, 1);
     assert.equal(resImport.body.summary.inserted, 1);
 
-    const updateOld = executed.find((e) => e.sql.startsWith('UPDATE Anggota'));
+    const updateOld = executed.find((e) => e.sql.startsWith('UPDATE anggota'));
     assert.ok(updateOld);
     assert.equal(updateOld.sql.includes('saldo_voucher'), false); // Saldo voucher anggota lama TIDAK direset!
 
-    const insertNew = executed.find((e) => e.sql.startsWith('INSERT INTO Anggota'));
+    const insertNew = executed.find((e) => e.sql.startsWith('INSERT INTO anggota'));
     assert.ok(insertNew);
     assert.equal(insertNew.params[4], 100000); // Anggota baru dapat voucher awal Rp 100.000
   });

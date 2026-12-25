@@ -14,8 +14,8 @@ const login = async (req, res) => {
 
     const [rows] = await db.execute(`
       SELECT p.*, r.nama_role 
-      FROM Pengguna p 
-      LEFT JOIN Role r ON p.id_role = r.id_role 
+      FROM pengguna p 
+      LEFT JOIN role r ON p.id_role = r.id_role 
       WHERE p.username = ?
     `, [username]);
     const user = rows[0];
@@ -78,7 +78,7 @@ const register = async (req, res) => {
       return res.status(400).json({ message: 'Password minimal 6 karakter' });
     }
 
-    const [existingRows] = await db.execute('SELECT username FROM Pengguna WHERE username = ?', [cleanUsername]);
+    const [existingRows] = await db.execute('SELECT username FROM pengguna WHERE username = ?', [cleanUsername]);
     if (existingRows.length > 0) {
       return res.status(400).json({ message: 'Username sudah terdaftar' });
     }
@@ -95,7 +95,7 @@ const register = async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const [result] = await db.execute(
-      'INSERT INTO Pengguna (username, password, nama_pengguna, id_role, pin) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO pengguna (username, password, nama_pengguna, id_role, pin) VALUES (?, ?, ?, ?, ?)',
       [cleanUsername, hashedPassword, cleanNama, id_role, hashedPin]
     );
 
@@ -125,11 +125,11 @@ const resetPassword = async (req, res) => {
       return res.status(401).json({ message: 'Autentikasi diperlukan untuk mengubah password' });
     }
 
-    const [roleRows] = await db.execute('SELECT nama_role FROM Role WHERE id_role = ?', [callerRoleId]);
+    const [roleRows] = await db.execute('SELECT nama_role FROM role WHERE id_role = ?', [callerRoleId]);
     const callerRoleName = String(roleRows[0]?.nama_role || '').trim().toLowerCase();
     const isAdminSistem = callerRoleName === 'admin sistem';
 
-    const [rows] = await db.execute('SELECT id_pengguna, username, password FROM Pengguna WHERE username = ?', [targetUsername]);
+    const [rows] = await db.execute('SELECT id_pengguna, username, password FROM pengguna WHERE username = ?', [targetUsername]);
     if (rows.length === 0) {
       return res.status(404).json({ message: 'Username tidak ditemukan' });
     }
@@ -150,7 +150,7 @@ const resetPassword = async (req, res) => {
 
     const hashedPassword = await bcrypt.hash(String(new_password), 10);
 
-    await db.execute('UPDATE Pengguna SET password = ? WHERE id_pengguna = ?', [hashedPassword, targetUser.id_pengguna]);
+    await db.execute('UPDATE pengguna SET password = ? WHERE id_pengguna = ?', [hashedPassword, targetUser.id_pengguna]);
 
     res.status(200).json({ message: 'Password berhasil direset' });
 

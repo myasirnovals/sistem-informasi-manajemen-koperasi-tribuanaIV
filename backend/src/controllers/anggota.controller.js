@@ -5,7 +5,7 @@ const getAllAnggota = async (req, res) => {
     const { page, limit, search, jenis_anggota } = req.query;
 
     if (!page && !limit && !search && !jenis_anggota) {
-      const [anggota] = await db.execute('SELECT * FROM Anggota WHERE is_active = 1 ORDER BY nama ASC');
+      const [anggota] = await db.execute('SELECT * FROM anggota WHERE is_active = 1 ORDER BY nama ASC');
       return res.json({ data: anggota });
     }
 
@@ -13,8 +13,8 @@ const getAllAnggota = async (req, res) => {
     const limitNum = parseInt(limit) || 30;
     const offset = (pageNum - 1) * limitNum;
 
-    let query = 'SELECT * FROM Anggota WHERE is_active = 1';
-    let countQuery = 'SELECT COUNT(*) as total FROM Anggota WHERE is_active = 1';
+    let query = 'SELECT * FROM anggota WHERE is_active = 1';
+    let countQuery = 'SELECT COUNT(*) as total FROM anggota WHERE is_active = 1';
     const queryParams = [];
 
     if (search) {
@@ -55,7 +55,7 @@ const getAllAnggota = async (req, res) => {
 const getAnggotaByNrp = async (req, res) => {
   try {
     const { nrp } = req.params;
-    const [rows] = await db.execute('SELECT * FROM Anggota WHERE nrp = ?', [nrp]);
+    const [rows] = await db.execute('SELECT * FROM anggota WHERE nrp = ?', [nrp]);
     const anggota = rows[0];
     
     if (!anggota) {
@@ -98,13 +98,13 @@ const createAnggota = async (req, res) => {
       return res.status(400).json({ message: 'Jenis anggota harus Militer, PNS, atau PPPK' });
     }
     
-    const [existingRows] = await db.execute('SELECT * FROM Anggota WHERE nrp = ?', [cleanNrp]);
+    const [existingRows] = await db.execute('SELECT * FROM anggota WHERE nrp = ?', [cleanNrp]);
     if (existingRows.length > 0) {
       return res.status(400).json({ message: 'NRP sudah terdaftar' });
     }
     
     await db.execute(
-      'INSERT INTO Anggota (nrp, nama, pangkat, jenis_anggota) VALUES (?, ?, ?, ?)',
+      'INSERT INTO anggota (nrp, nama, pangkat, jenis_anggota) VALUES (?, ?, ?, ?)',
       [cleanNrp, cleanNama, cleanPangkat, finalJenisAnggota]
     );
     res.status(201).json({ message: 'Anggota berhasil ditambahkan' });
@@ -119,7 +119,7 @@ const updateAnggota = async (req, res) => {
     const { nrp } = req.params;
     const { nama, pangkat, is_active, jenis_anggota, simpanan, saldo_voucher } = req.body;
     
-    const [existingRows] = await db.execute('SELECT * FROM Anggota WHERE nrp = ?', [nrp]);
+    const [existingRows] = await db.execute('SELECT * FROM anggota WHERE nrp = ?', [nrp]);
     if (existingRows.length === 0) {
       return res.status(404).json({ message: 'Anggota tidak ditemukan' });
     }
@@ -176,7 +176,7 @@ const updateAnggota = async (req, res) => {
     
     params.push(nrp);
     const [result] = await db.execute(
-      `UPDATE Anggota SET ${updateFields.join(', ')} WHERE nrp = ?`,
+      `UPDATE anggota SET ${updateFields.join(', ')} WHERE nrp = ?`,
       params
     );
 
@@ -195,12 +195,12 @@ const deleteAnggota = async (req, res) => {
   try {
     const { nrp } = req.params;
     
-    const [existingRows] = await db.execute('SELECT * FROM Anggota WHERE nrp = ?', [nrp]);
+    const [existingRows] = await db.execute('SELECT * FROM anggota WHERE nrp = ?', [nrp]);
     if (existingRows.length === 0) {
       return res.status(404).json({ message: 'Anggota tidak ditemukan' });
     }
     
-    await db.execute('UPDATE Anggota SET is_active = 0 WHERE nrp = ?', [nrp]);
+    await db.execute('UPDATE anggota SET is_active = 0 WHERE nrp = ?', [nrp]);
     res.json({ message: 'Anggota berhasil dihapus (soft delete)' });
   } catch (error) {
     console.error('Error deleting anggota:', error);
@@ -212,21 +212,21 @@ const getRiwayatTransaksiAnggota = async (req, res) => {
   try {
     const { nrp } = req.params;
 
-    const [anggotaRows] = await db.execute('SELECT * FROM Anggota WHERE nrp = ?', [nrp]);
+    const [anggotaRows] = await db.execute('SELECT * FROM anggota WHERE nrp = ?', [nrp]);
     if (anggotaRows.length === 0) {
       return res.status(404).json({ message: 'Anggota tidak ditemukan' });
     }
 
     const [transaksi] = await db.execute(`
       SELECT id_transaksi, waktu_transaksi, total_bayar, jenis_transaksi 
-      FROM Transaksi 
+      FROM transaksi 
       WHERE nrp = ? 
       ORDER BY waktu_transaksi DESC
     `, [nrp]);
 
     const [akumulasi] = await db.execute(`
       SELECT SUM(total_bayar) as total_pembelanjaan
-      FROM Transaksi 
+      FROM transaksi 
       WHERE nrp = ?
     `, [nrp]);
 
@@ -252,8 +252,8 @@ const getRekapVoucherAll = async (req, res) => {
         CAST(a.saldo_voucher AS DECIMAL(15,2)) as saldo_voucher,
         COALESCE(SUM(t.dibayar_voucher), 0) as total_voucher_terpakai,
         COALESCE(SUM(t.total_bayar), 0) as total_pembelanjaan
-      FROM Anggota a
-      LEFT JOIN Transaksi t ON a.nrp = t.nrp
+      FROM anggota a
+      LEFT JOIN transaksi t ON a.nrp = t.nrp
       WHERE a.is_active = 1
       GROUP BY a.nrp, a.nama, a.pangkat, a.jenis_anggota, a.saldo_voucher
       ORDER BY a.nama ASC
@@ -289,7 +289,7 @@ const getDetailCetakAnggota = async (req, res) => {
   try {
     const { nrp } = req.params;
 
-    const [anggotaRows] = await db.execute('SELECT * FROM Anggota WHERE nrp = ? AND is_active = 1', [nrp]);
+    const [anggotaRows] = await db.execute('SELECT * FROM anggota WHERE nrp = ? AND is_active = 1', [nrp]);
     if (anggotaRows.length === 0) {
       return res.status(404).json({ message: 'Anggota tidak ditemukan' });
     }
@@ -298,14 +298,14 @@ const getDetailCetakAnggota = async (req, res) => {
 
     const [transaksiRows] = await db.execute(`
       SELECT id_transaksi, waktu_transaksi, total_bayar, dibayar_voucher, jenis_transaksi, metode_pembayaran
-      FROM Transaksi 
+      FROM transaksi 
       WHERE nrp = ? 
       ORDER BY waktu_transaksi DESC
     `, [nrp]);
 
     const [summaryRows] = await db.execute(`
       SELECT COALESCE(SUM(dibayar_voucher), 0) as total_terpakai, COALESCE(SUM(total_bayar), 0) as total_pembelanjaan
-      FROM Transaksi
+      FROM transaksi
       WHERE nrp = ?
     `, [nrp]);
 
@@ -345,7 +345,7 @@ const importAnggotaBatch = async (req, res) => {
     connection = await db.getConnection();
     await connection.beginTransaction();
 
-    const [existingRows] = await connection.execute('SELECT nrp FROM Anggota');
+    const [existingRows] = await connection.execute('SELECT nrp FROM anggota');
     const existingNrpSet = new Set(existingRows.map(r => String(r.nrp)));
 
     let insertedCount = 0;
@@ -361,13 +361,13 @@ const importAnggotaBatch = async (req, res) => {
 
       if (existingNrpSet.has(nrp)) {
         await connection.execute(
-          'UPDATE Anggota SET nama = ?, pangkat = ?, jenis_anggota = ?, is_active = 1 WHERE nrp = ?',
+          'UPDATE anggota SET nama = ?, pangkat = ?, jenis_anggota = ?, is_active = 1 WHERE nrp = ?',
           [nama, pangkat, jenis_anggota, nrp]
         );
         updatedCount++;
       } else {
         await connection.execute(
-          'INSERT INTO Anggota (nrp, nama, pangkat, jenis_anggota, saldo_voucher, is_active) VALUES (?, ?, ?, ?, ?, 1)',
+          'INSERT INTO anggota (nrp, nama, pangkat, jenis_anggota, saldo_voucher, is_active) VALUES (?, ?, ?, ?, ?, 1)',
           [nrp, nama, pangkat, jenis_anggota, 100000]
         );
         existingNrpSet.add(nrp);

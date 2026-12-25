@@ -6,7 +6,7 @@ const getDashboardData = async (req, res) => {
       SELECT 
         jenis_transaksi,
         COALESCE(SUM(total_bayar), 0) as total_omzet
-      FROM Transaksi 
+      FROM transaksi 
       WHERE DATE(waktu_transaksi) = CURDATE()
       GROUP BY jenis_transaksi
     `;
@@ -17,7 +17,7 @@ const getDashboardData = async (req, res) => {
         DATE(waktu_transaksi) as tanggal,
         SUM(CASE WHEN jenis_transaksi = 'Swalayan' THEN total_bayar ELSE 0 END) as omzet_swalayan,
         SUM(CASE WHEN jenis_transaksi = 'Grosir' THEN total_bayar ELSE 0 END) as omzet_grosir
-      FROM Transaksi 
+      FROM transaksi 
       WHERE waktu_transaksi >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
       GROUP BY DATE(waktu_transaksi)
       ORDER BY tanggal ASC
@@ -31,8 +31,8 @@ const getDashboardData = async (req, res) => {
         t.jenis_transaksi as sektor,
         p.nama_pengguna as kasir,
         t.total_bayar as total
-      FROM Transaksi t
-      LEFT JOIN Pengguna p ON t.id_pengguna = p.id_pengguna
+      FROM transaksi t
+      LEFT JOIN pengguna p ON t.id_pengguna = p.id_pengguna
       WHERE t.total_bayar > 0
       ORDER BY t.waktu_transaksi DESC
       LIMIT 5
@@ -46,7 +46,7 @@ const getDashboardData = async (req, res) => {
         stok_swalayan,
         stok_grosir,
         stok_minimal as min
-      FROM Barang 
+      FROM barang 
       WHERE is_active = 1 AND (stok_swalayan <= stok_minimal OR stok_grosir <= stok_minimal)
       ORDER BY nama_barang ASC
     `;

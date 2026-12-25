@@ -7,7 +7,7 @@ async function runMigration() {
     
     // 1. Tabel Supplier
     await connection.query(`
-      CREATE TABLE IF NOT EXISTS Supplier (
+      CREATE TABLE IF NOT EXISTS supplier (
         id_supplier INT AUTO_INCREMENT PRIMARY KEY,
         nama_supplier VARCHAR(255) NOT NULL,
         kontak VARCHAR(100),
@@ -19,7 +19,7 @@ async function runMigration() {
 
     // 2. Tabel Pembelian
     await connection.query(`
-      CREATE TABLE IF NOT EXISTS Pembelian (
+      CREATE TABLE IF NOT EXISTS pembelian (
         id_pembelian INT AUTO_INCREMENT PRIMARY KEY,
         kategori ENUM('Swalayan', 'Grosir') NOT NULL,
         status ENUM('Menunggu', 'Diterima', 'Dimutasi', 'Ditunda') DEFAULT 'Menunggu',
@@ -27,8 +27,8 @@ async function runMigration() {
         id_supplier INT NOT NULL,
         id_pengguna INT NOT NULL,
         total_biaya DECIMAL(15,2) DEFAULT 0,
-        FOREIGN KEY (id_supplier) REFERENCES Supplier(id_supplier) ON DELETE RESTRICT,
-        FOREIGN KEY (id_pengguna) REFERENCES Pengguna(id_pengguna) ON DELETE RESTRICT
+        FOREIGN KEY (id_supplier) REFERENCES supplier(id_supplier) ON DELETE RESTRICT,
+        FOREIGN KEY (id_pengguna) REFERENCES pengguna(id_pengguna) ON DELETE RESTRICT
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
     console.log("Tabel Pembelian berhasil dibuat.");
@@ -36,7 +36,7 @@ async function runMigration() {
     // 3. Tabel Detail_Pembelian
     // id_barang bisa NULL jika suatu saat barang di-hard delete (sesuai req sebelumnya)
     await connection.query(`
-      CREATE TABLE IF NOT EXISTS Detail_Pembelian (
+      CREATE TABLE IF NOT EXISTS detail_pembelian (
         id_detail INT AUTO_INCREMENT PRIMARY KEY,
         id_pembelian INT NOT NULL,
         id_barang INT NULL,
@@ -44,8 +44,8 @@ async function runMigration() {
         jumlah INT NOT NULL,
         harga_satuan DECIMAL(15,2) NOT NULL,
         subtotal DECIMAL(15,2) NOT NULL,
-        FOREIGN KEY (id_pembelian) REFERENCES Pembelian(id_pembelian) ON DELETE CASCADE,
-        FOREIGN KEY (id_barang) REFERENCES Barang(id_barang) ON DELETE SET NULL
+        FOREIGN KEY (id_pembelian) REFERENCES pembelian(id_pembelian) ON DELETE CASCADE,
+        FOREIGN KEY (id_barang) REFERENCES barang(id_barang) ON DELETE SET NULL
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
     console.log("Tabel Detail_Pembelian berhasil dibuat.");

@@ -45,8 +45,8 @@ test('transaksiController.createTransaksi [Positif]: commit atomik Swalayan + po
     release() {},
     async execute(sql, params) {
       queries.push({ sql, params });
-      if (sql.includes('INSERT INTO Transaksi')) return [{ insertId: 50 }];
-      if (sql.includes('SELECT * FROM Barang')) {
+      if (sql.includes('INSERT INTO transaksi')) return [{ insertId: 50 }];
+      if (sql.includes('SELECT * FROM barang')) {
         return [[{
           id_barang: 2,
           nama_barang: 'Beras 5kg',
@@ -57,7 +57,7 @@ test('transaksiController.createTransaksi [Positif]: commit atomik Swalayan + po
           stok_grosir: 5
         }]];
       }
-      if (sql.includes('SELECT * FROM Anggota')) {
+      if (sql.includes('SELECT * FROM anggota')) {
         return [[{ nrp: '3194040774', saldo_voucher: '200000.00' }]];
       }
       return [{ affectedRows: 1 }];
@@ -84,9 +84,9 @@ test('transaksiController.createTransaksi [Positif]: commit atomik Swalayan + po
     assert.equal(res.body.total_bayar, 130000);
     assert.equal(committed, true);
     assert.equal(rolledBack, false);
-    assert.equal(queries.some((q) => q.sql.includes('UPDATE Barang SET stok_swalayan')), true);
-    assert.equal(queries.some((q) => q.sql.includes('UPDATE Anggota SET saldo_voucher = saldo_voucher - ?')), true);
-    assert.equal(queries.some((q) => q.sql.includes('INSERT INTO Jurnal_Akuntansi')), true);
+    assert.equal(queries.some((q) => q.sql.includes('UPDATE barang SET stok_swalayan')), true);
+    assert.equal(queries.some((q) => q.sql.includes('UPDATE anggota SET saldo_voucher = saldo_voucher - ?')), true);
+    assert.equal(queries.some((q) => q.sql.includes('INSERT INTO jurnal_akuntansi')), true);
   });
 });
 
@@ -115,8 +115,8 @@ test('transaksiController.createTransaksi [Negatif & BVA]: rollback atomik jika 
     async rollback() { rolledBack = true; },
     release() {},
     async execute(sql, params) {
-      if (sql.includes('INSERT INTO Transaksi')) return [{ insertId: 51 }];
-      if (sql.includes('SELECT * FROM Barang')) {
+      if (sql.includes('INSERT INTO transaksi')) return [{ insertId: 51 }];
+      if (sql.includes('SELECT * FROM barang')) {
         if (params[0] === 2) {
           return [[{ id_barang: 2, nama_barang: 'Beras', harga_beli: 60000, harga_swalayan: 65000, stok_swalayan: 10 }]];
         }
@@ -155,8 +155,8 @@ test('transaksiController.createTransaksi [Negatif & BVA]: rollback atomik jika 
     async rollback() { voucherRolledBack = true; },
     release() {},
     async execute(sql) {
-      if (sql.includes('INSERT INTO Transaksi')) return [{ insertId: 52 }];
-      if (sql.includes('SELECT * FROM Barang')) {
+      if (sql.includes('INSERT INTO transaksi')) return [{ insertId: 52 }];
+      if (sql.includes('SELECT * FROM barang')) {
         return [[{ id_barang: 2, nama_barang: 'Item', harga_beli: 80000, harga_swalayan: 99000, stok_swalayan: 10 }]];
       }
       return [{ affectedRows: 1 }];
@@ -190,8 +190,8 @@ test('pembelianController [Positif & Negatif]: validasi field wajib 400, status 
     async rollback() {},
     release() {},
     async execute(sql) {
-      if (sql.includes('INSERT INTO Pembelian')) return [{ insertId: 7 }];
-      if (sql.includes('SELECT nama_barang FROM Barang')) return [[{ nama_barang: 'Beras 5kg' }]];
+      if (sql.includes('INSERT INTO pembelian')) return [{ insertId: 7 }];
+      if (sql.includes('SELECT nama_barang FROM barang')) return [[{ nama_barang: 'Beras 5kg' }]];
       return [{ affectedRows: 1 }];
     }
   };
@@ -233,7 +233,7 @@ test('hutangController.bayarHutang [Negatif]: tolak nominal <= 0 dan tolak pemba
     async rollback() {},
     release() {},
     async execute(sql) {
-      if (sql.includes('SELECT * FROM Hutang_Supplier')) {
+      if (sql.includes('SELECT * FROM hutang_supplier')) {
         return [[{ id_hutang: 1, id_pembelian: 7, sisa_hutang: '100000.00' }]];
       }
       return [{ affectedRows: 1 }];
@@ -270,7 +270,7 @@ test('dashboardController.getDashboardData [Positif]: merangkum omzet Swalayan, 
         if (sql.includes('LIMIT 5')) {
           return [[{ nota: 1, waktu: '2026-12-13 08:00:00', sektor: 'Swalayan', kasir: 'Kasir 1', total: '200000.00' }]];
         }
-        if (sql.includes('FROM Barang')) {
+        if (sql.includes('FROM barang')) {
           return [[{ nama: 'Gula', kode: '899', stok_swalayan: 2, stok_grosir: 10, min: 10 }]];
         }
         throw new Error('Unexpected SQL: ' + sql);

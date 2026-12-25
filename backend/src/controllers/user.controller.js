@@ -11,8 +11,8 @@ const getAllUsers = async (req, res) => {
     const [users] = await db.execute(`
       SELECT p.id_pengguna, p.username, p.nama_pengguna, p.id_role, r.nama_role,
              (p.pin IS NOT NULL) AS has_pin
-      FROM Pengguna p 
-      LEFT JOIN Role r ON p.id_role = r.id_role
+      FROM pengguna p 
+      LEFT JOIN role r ON p.id_role = r.id_role
     `);
     res.status(200).json(users);
   } catch (error) {
@@ -28,8 +28,8 @@ const getUserById = async (req, res) => {
     const [rows] = await db.execute(`
       SELECT p.id_pengguna, p.username, p.nama_pengguna, p.id_role, r.nama_role,
              (p.pin IS NOT NULL) AS has_pin
-      FROM Pengguna p 
-      LEFT JOIN Role r ON p.id_role = r.id_role 
+      FROM pengguna p 
+      LEFT JOIN role r ON p.id_role = r.id_role 
       WHERE p.id_pengguna = ?
     `, [id]);
     const user = rows[0];
@@ -69,7 +69,7 @@ const updateUser = async (req, res) => {
     }
 
     // Check if another user has the same username
-    const [existingRows] = await db.execute('SELECT id_pengguna FROM Pengguna WHERE username = ? AND id_pengguna != ?', [cleanUsername, id]);
+    const [existingRows] = await db.execute('SELECT id_pengguna FROM pengguna WHERE username = ? AND id_pengguna != ?', [cleanUsername, id]);
     if (existingRows.length > 0) {
       return res.status(400).json({ message: 'Username sudah digunakan oleh pengguna lain' });
     }
@@ -94,7 +94,7 @@ const updateUser = async (req, res) => {
 
     params.push(id);
     const [result] = await db.execute(
-      `UPDATE Pengguna SET ${setClauses.join(', ')} WHERE id_pengguna = ?`,
+      `UPDATE pengguna SET ${setClauses.join(', ')} WHERE id_pengguna = ?`,
       params
     );
 
@@ -117,7 +117,7 @@ const updateSupervisorPin = async (req, res) => {
     const { pin } = req.body;
 
     const [rows] = await db.execute(
-      'SELECT id_pengguna, id_role FROM Pengguna WHERE id_pengguna = ?',
+      'SELECT id_pengguna, id_role FROM pengguna WHERE id_pengguna = ?',
       [id]
     );
     if (rows.length === 0) {
@@ -133,7 +133,7 @@ const updateSupervisorPin = async (req, res) => {
       hashedPin = pinCheck.hashedPin;
     }
 
-    await db.execute('UPDATE Pengguna SET pin = ? WHERE id_pengguna = ?', [hashedPin, id]);
+    await db.execute('UPDATE pengguna SET pin = ? WHERE id_pengguna = ?', [hashedPin, id]);
 
     res.status(200).json({
       message: hashedPin ? 'PIN supervisor berhasil disimpan' : 'PIN supervisor berhasil dihapus',
@@ -155,7 +155,7 @@ const deleteUser = async (req, res) => {
       return res.status(400).json({ message: 'Tidak dapat menghapus akun Anda sendiri' });
     }
 
-    const [result] = await db.execute('DELETE FROM Pengguna WHERE id_pengguna = ?', [id]);
+    const [result] = await db.execute('DELETE FROM pengguna WHERE id_pengguna = ?', [id]);
 
     if (result.affectedRows === 0) {
       return res.status(404).json({ message: 'Pengguna tidak ditemukan' });

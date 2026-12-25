@@ -41,7 +41,7 @@ const verifyAdmin = async (req, res, next) => {
   try {
     const id_role = req.user.id_role;
 
-    const [roles] = await db.execute('SELECT * FROM Role WHERE id_role = ?', [id_role]);
+    const [roles] = await db.execute('SELECT * FROM role WHERE id_role = ?', [id_role]);
 
     if (roles.length === 0) {
       return res.status(403).json({ message: 'Role (peran) tidak ditemukan' });
@@ -63,7 +63,7 @@ const authorizeRole = (allowedRoles) => {
   return async (req, res, next) => {
     try {
       const id_role = req.user.id_role;
-      const [roles] = await db.execute('SELECT * FROM Role WHERE id_role = ?', [id_role]);
+      const [roles] = await db.execute('SELECT * FROM role WHERE id_role = ?', [id_role]);
       
       if (roles.length === 0) {
         return res.status(403).json({ message: 'Role (peran) tidak ditemukan' });

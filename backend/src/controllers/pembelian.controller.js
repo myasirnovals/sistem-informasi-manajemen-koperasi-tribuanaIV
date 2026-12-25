@@ -10,9 +10,9 @@ exports.getAllPembelian = async (req, res) => {
   try {
     const [pembelian] = await db.execute(`
       SELECT p.*, u.nama_pengguna as admin_pembelian, s.nama_supplier
-      FROM Pembelian p
-      JOIN Pengguna u ON p.id_pengguna = u.id_pengguna
-      LEFT JOIN Supplier s ON p.id_supplier = s.id_supplier
+      FROM pembelian p
+      JOIN pengguna u ON p.id_pengguna = u.id_pengguna
+      LEFT JOIN supplier s ON p.id_supplier = s.id_supplier
       ORDER BY p.waktu_pembelian DESC
     `);
     res.status(200).json(pembelian);
@@ -27,9 +27,9 @@ exports.getPembelianById = async (req, res) => {
     const { id } = req.params;
     const [pembelianRows] = await db.execute(`
       SELECT p.*, u.nama_pengguna as admin_pembelian, s.nama_supplier
-      FROM Pembelian p
-      JOIN Pengguna u ON p.id_pengguna = u.id_pengguna
-      LEFT JOIN Supplier s ON p.id_supplier = s.id_supplier
+      FROM pembelian p
+      JOIN pengguna u ON p.id_pengguna = u.id_pengguna
+      LEFT JOIN supplier s ON p.id_supplier = s.id_supplier
       WHERE p.id_pembelian = ?
     `, [id]);
     
@@ -39,8 +39,8 @@ exports.getPembelianById = async (req, res) => {
 
     const [details] = await db.execute(`
       SELECT dp.*, b.barcode, b.harga_swalayan, b.harga_grosir, b.satuan_swalayan, b.satuan_grosir 
-      FROM Detail_Pembelian dp
-      LEFT JOIN Barang b ON dp.id_barang = b.id_barang
+      FROM detail_pembelian dp
+      LEFT JOIN barang b ON dp.id_barang = b.id_barang
       WHERE dp.id_pembelian = ?
     `, [id]);
 
@@ -106,7 +106,7 @@ exports.createPembelian = async (req, res) => {
     const status_pembayaran = metode_pembayaran === 'Tempo' ? 'Belum Lunas' : 'Lunas';
 
     const [pembelianResult] = await connection.execute(
-      'INSERT INTO Pembelian (kategori, status, id_supplier, id_pengguna, total_biaya, metode_pembayaran, jatuh_tempo, status_pembayaran) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO pembelian (kategori, status, id_supplier, id_pengguna, total_biaya, metode_pembayaran, jatuh_tempo, status_pembayaran) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       [kategori, 'Belum di Order', id_supplier, id_pengguna, total_biaya, metode_pembayaran || 'Cash', jatuh_tempo || null, status_pembayaran]
     );
     const id_pembelian = pembelianResult.insertId;
@@ -123,7 +123,7 @@ exports.createPembelian = async (req, res) => {
         } = barang_baru;
 
         const [insertBarang] = await connection.execute(
-          `INSERT INTO Barang (
+          `INSERT INTO barang (
             nama_barang, golongan, barcode, 
             harga_beli, harga_swalayan, harga_grosir, 
             stok_swalayan, stok_grosir, stok_minimal, 
@@ -138,7 +138,7 @@ exports.createPembelian = async (req, res) => {
         id_barang = insertBarang.insertId;
         snapshot_nama_barang = nama_barang;
       } else {
-        const [barangRows] = await connection.execute('SELECT nama_barang FROM Barang WHERE id_barang = ?', [id_barang]);
+        const [barangRows] = await connection.execute('SELECT nama_barang FROM barang WHERE id_barang = ?', [id_barang]);
         if (barangRows.length > 0) {
           snapshot_nama_barang = barangRows[0].nama_barang;
         } else {
@@ -150,13 +150,13 @@ exports.createPembelian = async (req, res) => {
       total_biaya += subtotal;
 
       await connection.execute(
-        'INSERT INTO Detail_Pembelian (id_pembelian, id_barang, snapshot_nama_barang, jumlah, harga_satuan, subtotal) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO detail_pembelian (id_pembelian, id_barang, snapshot_nama_barang, jumlah, harga_satuan, subtotal) VALUES (?, ?, ?, ?, ?, ?)',
         [id_pembelian, id_barang, snapshot_nama_barang, jumlah, harga_satuan, subtotal]
       );
     }
 
     await connection.execute(
-      'UPDATE Pembelian SET total_biaya = ? WHERE id_pembelian = ?',
+      'UPDATE pembelian SET total_biaya = ? WHERE id_pembelian = ?',
       [total_biaya, id_pembelian]
     );
 
@@ -194,7 +194,7 @@ exports.updateStatus = async (req, res) => {
 
     await connection.beginTransaction();
 
-    const [pembelianRows] = await connection.execute('SELECT * FROM Pembelian WHERE id_pembelian = ? FOR UPDATE', [id_pembelian]);
+    const [pembelianRows] = await connection.execute('SELECT * FROM pembelian WHERE id_pembelian = ? FOR UPDATE', [id_pembelian]);
     if (pembelianRows.length === 0) {
       throw new Error("Pembelian tidak ditemukan");
     }
@@ -208,12 +208,12 @@ exports.updateStatus = async (req, res) => {
 
     // Mutasi logic (Gudang)
     if (new_status === 'Diterima' && pembelian.status !== 'Diterima') {
-      const [details] = await connection.execute('SELECT * FROM Detail_Pembelian WHERE id_pembelian = ?', [id_pembelian]);
+      const [details] = await connection.execute('SELECT * FROM detail_pembelian WHERE id_pembelian = ?', [id_pembelian]);
 
       for (const item of details) {
         if (item.id_barang) {
           await connection.execute(
-            'UPDATE Barang SET stok_gudang = stok_gudang + ?, harga_beli = ? WHERE id_barang = ?',
+            'UPDATE barang SET stok_gudang = stok_gudang + ?, harga_beli = ? WHERE id_barang = ?',
             [item.jumlah, item.harga_satuan, item.id_barang]
           );
         }
@@ -221,7 +221,7 @@ exports.updateStatus = async (req, res) => {
 
       // Catat Jurnal Pembelian
       await connection.execute(
-        `INSERT INTO Jurnal_Akuntansi (keterangan, akun_debit, akun_kredit, nominal, id_transaksi_referensi, jenis_referensi) 
+        `INSERT INTO jurnal_akuntansi (keterangan, akun_debit, akun_kredit, nominal, id_transaksi_referensi, jenis_referensi) 
          VALUES (?, 'Persediaan Barang Dagang', ?, ?, ?, 'Pembelian')`,
         [
           `Pembelian ID ${id_pembelian}`, 
@@ -234,7 +234,7 @@ exports.updateStatus = async (req, res) => {
       // Buat Hutang_Supplier jika metode_pembayaran = 'Tempo'
       if (pembelian.metode_pembayaran === 'Tempo') {
         await connection.execute(
-          `INSERT INTO Hutang_Supplier (id_pembelian, id_supplier, total_hutang, sisa_hutang, tanggal_jatuh_tempo, status_lunas) 
+          `INSERT INTO hutang_supplier (id_pembelian, id_supplier, total_hutang, sisa_hutang, tanggal_jatuh_tempo, status_lunas) 
            VALUES (?, ?, ?, ?, ?, 'Belum Lunas')`,
           [id_pembelian, pembelian.id_supplier, pembelian.total_biaya, pembelian.total_biaya, pembelian.jatuh_tempo]
         );
@@ -243,12 +243,12 @@ exports.updateStatus = async (req, res) => {
 
     // Logika mutasi otomatis (Admin Penjualan)
     if (new_status === 'Dimutasi' && pembelian.status !== 'Dimutasi') {
-      const [details] = await connection.execute('SELECT * FROM Detail_Pembelian WHERE id_pembelian = ?', [id_pembelian]);
+      const [details] = await connection.execute('SELECT * FROM detail_pembelian WHERE id_pembelian = ?', [id_pembelian]);
       const kolomTujuan = pembelian.kategori === 'Swalayan' ? 'stok_swalayan' : 'stok_grosir';
 
       for (const item of details) {
         if (item.id_barang) {
-          const [bRows] = await connection.execute('SELECT stok_gudang, nama_barang FROM Barang WHERE id_barang = ? FOR UPDATE', [item.id_barang]);
+          const [bRows] = await connection.execute('SELECT stok_gudang, nama_barang FROM barang WHERE id_barang = ? FOR UPDATE', [item.id_barang]);
           if (bRows.length === 0) {
             throw createHttpError(404, `Barang ID ${item.id_barang} tidak ditemukan`);
           }
@@ -256,7 +256,7 @@ exports.updateStatus = async (req, res) => {
             throw createHttpError(400, `Stok gudang tidak mencukupi untuk mutasi ${bRows[0].nama_barang}`);
           }
           await connection.execute(
-            `UPDATE Barang SET stok_gudang = stok_gudang - ?, ${kolomTujuan} = ${kolomTujuan} + ? WHERE id_barang = ?`,
+            `UPDATE barang SET stok_gudang = stok_gudang - ?, ${kolomTujuan} = ${kolomTujuan} + ? WHERE id_barang = ?`,
             [item.jumlah, item.jumlah, item.id_barang]
           );
         }
@@ -265,11 +265,11 @@ exports.updateStatus = async (req, res) => {
 
     // Rollback stok opsional
     if (pembelian.status === 'Diterima' && new_status !== 'Diterima') {
-       const [details] = await connection.execute('SELECT * FROM Detail_Pembelian WHERE id_pembelian = ?', [id_pembelian]);
+       const [details] = await connection.execute('SELECT * FROM detail_pembelian WHERE id_pembelian = ?', [id_pembelian]);
        for (const item of details) {
         if (item.id_barang) {
           await connection.execute(
-            'UPDATE Barang SET stok_gudang = stok_gudang - ? WHERE id_barang = ?',
+            'UPDATE barang SET stok_gudang = stok_gudang - ? WHERE id_barang = ?',
             [item.jumlah, item.id_barang]
           );
         }
@@ -277,20 +277,20 @@ exports.updateStatus = async (req, res) => {
       
       // Hapus Jurnal Pembelian jika dibatalkan/direvert
       await connection.execute(
-        `DELETE FROM Jurnal_Akuntansi WHERE id_transaksi_referensi = ? AND jenis_referensi = 'Pembelian'`,
+        `DELETE FROM jurnal_akuntansi WHERE id_transaksi_referensi = ? AND jenis_referensi = 'Pembelian'`,
         [id_pembelian]
       );
       
       if (pembelian.metode_pembayaran === 'Tempo') {
-        await connection.execute(`DELETE FROM Hutang_Supplier WHERE id_pembelian = ?`, [id_pembelian]);
+        await connection.execute(`DELETE FROM hutang_supplier WHERE id_pembelian = ?`, [id_pembelian]);
       }
     }
 
     if (catatan_gudang !== undefined) {
-      await connection.execute('UPDATE Pembelian SET catatan_gudang = ? WHERE id_pembelian = ?', [catatan_gudang, id_pembelian]);
+      await connection.execute('UPDATE pembelian SET catatan_gudang = ? WHERE id_pembelian = ?', [catatan_gudang, id_pembelian]);
     }
 
-    await connection.execute('UPDATE Pembelian SET status = ? WHERE id_pembelian = ?', [new_status, id_pembelian]);
+    await connection.execute('UPDATE pembelian SET status = ? WHERE id_pembelian = ?', [new_status, id_pembelian]);
     
     await connection.commit();
     res.status(200).json({ message: "Status berhasil diupdate" });
@@ -338,22 +338,22 @@ exports.editPO = async (req, res) => {
       total_biaya += subtotal;
 
       await connection.execute(
-        'UPDATE Detail_Pembelian SET jumlah = ?, harga_satuan = ?, subtotal = ? WHERE id_detail = ? AND id_pembelian = ?',
+        'UPDATE detail_pembelian SET jumlah = ?, harga_satuan = ?, subtotal = ? WHERE id_detail = ? AND id_pembelian = ?',
         [item.jumlah, item.harga_satuan, subtotal, item.id_detail, id]
       );
     }
 
-    await connection.execute('UPDATE Pembelian SET total_biaya = ? WHERE id_pembelian = ?', [total_biaya, id]);
+    await connection.execute('UPDATE pembelian SET total_biaya = ? WHERE id_pembelian = ?', [total_biaya, id]);
 
-    // Update Hutang_Supplier jika ada
+    // Update hutang_supplier jika ada
     await connection.execute(
-      'UPDATE Hutang_Supplier SET total_hutang = ?, sisa_hutang = ? WHERE id_pembelian = ?',
+      'UPDATE hutang_supplier SET total_hutang = ?, sisa_hutang = ? WHERE id_pembelian = ?',
       [total_biaya, total_biaya, id]
     );
 
     // Update Jurnal Akuntansi nominal
     await connection.execute(
-      "UPDATE Jurnal_Akuntansi SET nominal = ? WHERE id_transaksi_referensi = ? AND jenis_referensi = 'Pembelian'",
+      "UPDATE jurnal_akuntansi SET nominal = ? WHERE id_transaksi_referensi = ? AND jenis_referensi = 'Pembelian'",
       [total_biaya, id]
     );
 
@@ -380,7 +380,7 @@ exports.mutasiPO = async (req, res) => {
 
     await connection.beginTransaction();
 
-    const [pembelianRows] = await connection.execute('SELECT * FROM Pembelian WHERE id_pembelian = ? FOR UPDATE', [id]);
+    const [pembelianRows] = await connection.execute('SELECT * FROM pembelian WHERE id_pembelian = ? FOR UPDATE', [id]);
     if (pembelianRows.length === 0) throw new Error("Pembelian tidak ditemukan");
     
     const pembelian = pembelianRows[0];
@@ -396,7 +396,7 @@ exports.mutasiPO = async (req, res) => {
       if (jumlahMutasi > 0 || mItem.harga_beli !== undefined) {
         // Cek stok_gudang apakah cukup jika ada mutasi
         if (jumlahMutasi > 0) {
-          const [barang] = await connection.execute('SELECT stok_gudang FROM Barang WHERE id_barang = ? FOR UPDATE', [mItem.id_barang]);
+          const [barang] = await connection.execute('SELECT stok_gudang FROM barang WHERE id_barang = ? FOR UPDATE', [mItem.id_barang]);
           if (barang.length === 0) {
             throw new Error(`Barang dengan ID ${mItem.id_barang} tidak ditemukan`);
           }
@@ -408,7 +408,7 @@ exports.mutasiPO = async (req, res) => {
         // Update data master (Harga & Satuan) jika dikirim dari frontend
         if (mItem.harga_beli !== undefined) {
           await connection.execute(
-            `UPDATE Barang SET 
+            `UPDATE barang SET 
               harga_beli = ?, harga_swalayan = ?, harga_grosir = ?, 
               satuan_swalayan = ?, satuan_grosir = ? 
              WHERE id_barang = ?`,
@@ -422,19 +422,19 @@ exports.mutasiPO = async (req, res) => {
         
         if (mItem.jumlah_mutasi > 0) {
           await connection.execute(
-            `UPDATE Barang SET stok_gudang = stok_gudang - ?, ${kolomTujuan} = ${kolomTujuan} + ? WHERE id_barang = ?`,
+            `UPDATE barang SET stok_gudang = stok_gudang - ?, ${kolomTujuan} = ${kolomTujuan} + ? WHERE id_barang = ?`,
             [mItem.jumlah_mutasi, mItem.jumlah_mutasi, mItem.id_barang]
           );
 
           await connection.execute(
-            'UPDATE Detail_Pembelian SET jumlah_dimutasi = jumlah_dimutasi + ? WHERE id_detail = ?',
+            'UPDATE detail_pembelian SET jumlah_dimutasi = jumlah_dimutasi + ? WHERE id_detail = ?',
             [mItem.jumlah_mutasi, mItem.id_detail]
           );
         }
       }
 
       // Check if this item is fully mutated now
-      const [det] = await connection.execute('SELECT jumlah, jumlah_dimutasi FROM Detail_Pembelian WHERE id_detail = ?', [mItem.id_detail]);
+      const [det] = await connection.execute('SELECT jumlah, jumlah_dimutasi FROM detail_pembelian WHERE id_detail = ?', [mItem.id_detail]);
       if (det[0].jumlah > det[0].jumlah_dimutasi) {
         allMutated = false;
       }
@@ -456,7 +456,7 @@ exports.mutasiPO = async (req, res) => {
     }
 
     await connection.execute(
-      'UPDATE Pembelian SET status = ?, keterangan_mutasi = ? WHERE id_pembelian = ?',
+      'UPDATE pembelian SET status = ?, keterangan_mutasi = ? WHERE id_pembelian = ?',
       [nextStatus, newKet, id]
     );
 

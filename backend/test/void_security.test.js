@@ -144,7 +144,7 @@ test('userController.updateSupervisorPin: rejects non-supervisor and hashes PIN 
   await withStubbedDb(
     {
       executeImpl: async (sql) => {
-        if (sql.includes('FROM Pengguna WHERE id_pengguna')) {
+        if (sql.includes('FROM pengguna WHERE id_pengguna')) {
           return [[{ id_pengguna: 2, id_role: 2 }]];
         }
         if (sql.includes('FROM role WHERE id_role')) {
@@ -167,13 +167,13 @@ test('userController.updateSupervisorPin: rejects non-supervisor and hashes PIN 
   await withStubbedDb(
     {
       executeImpl: async (sql, params) => {
-        if (sql.includes('FROM Pengguna WHERE id_pengguna')) {
+        if (sql.includes('FROM pengguna WHERE id_pengguna')) {
           return [[{ id_pengguna: 1, id_role: 1 }]];
         }
         if (sql.includes('FROM role WHERE id_role')) {
           return [[{ nama_role: 'Admin Sistem' }]];
         }
-        if (sql.includes('UPDATE Pengguna SET pin = ?')) {
+        if (sql.includes('UPDATE pengguna SET pin = ?')) {
           savedPinHash = params[0];
           return [{ affectedRows: 1 }];
         }

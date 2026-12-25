@@ -152,7 +152,7 @@ test('authController.login: memvalidasi input kosong (400) dan memparameterisasi
   const sqliPayloads = [
     "' OR '1'='1",
     "admin'--",
-    "admin'; DROP TABLE Pengguna;--",
+    "admin'; DROP TABLE pengguna;--",
     "' UNION SELECT 1,2,3,4,5,6--",
   ];
 
@@ -202,7 +202,7 @@ test('authController.register: validasi negatif kolom wajib/duplikat/PIN dan reg
     {
       executeImpl: async (sql) => {
         if (sql.includes('SELECT username')) return [[]];
-        if (sql.includes('FROM Role')) return [[{ nama_role: 'Admin Sistem' }]];
+        if (sql.includes('FROM role')) return [[{ nama_role: 'Admin Sistem' }]];
         return [[]];
       },
     },
@@ -222,7 +222,7 @@ test('authController.register: validasi negatif kolom wajib/duplikat/PIN dan reg
     {
       executeImpl: async (sql, params) => {
         if (sql.includes('SELECT username')) return [[]];
-        if (sql.includes('INSERT INTO Pengguna')) {
+        if (sql.includes('INSERT INTO pengguna')) {
           insertedParams = params;
           return [{ insertId: 42 }];
         }
@@ -256,8 +256,8 @@ test('authController.resetPassword: tolak <6 karakter, current_password salah, d
   await withStubbedDb(
     {
       executeImpl: async (sql) => {
-        if (sql.includes('FROM Role')) return [[{ nama_role: 'Kasir Swalayan' }]];
-        if (sql.includes('FROM Pengguna')) return [[{ id_pengguna: 2, username: 'kasir', password: curHash }]];
+        if (sql.includes('FROM role')) return [[{ nama_role: 'Kasir Swalayan' }]];
+        if (sql.includes('FROM pengguna')) return [[{ id_pengguna: 2, username: 'kasir', password: curHash }]];
         return [[]];
       },
     },
@@ -279,9 +279,9 @@ test('authController.resetPassword: tolak <6 karakter, current_password salah, d
   await withStubbedDb(
     {
       executeImpl: async (sql, params) => {
-        if (sql.includes('FROM Role')) return [[{ nama_role: 'Admin Sistem' }]];
-        if (sql.includes('FROM Pengguna')) return [[{ id_pengguna: 2, username: 'kasir', password: curHash }]];
-        if (sql.includes('UPDATE Pengguna SET password')) {
+        if (sql.includes('FROM role')) return [[{ nama_role: 'Admin Sistem' }]];
+        if (sql.includes('FROM pengguna')) return [[{ id_pengguna: 2, username: 'kasir', password: curHash }]];
+        if (sql.includes('UPDATE pengguna SET password')) {
           updatedHash = params[0];
           return [{ affectedRows: 1 }];
         }
@@ -331,7 +331,7 @@ test('transaksiController.createTransaksi: rollback saat qty tidak valid (0, pec
       async rollback() { rolledBack = true; },
       release() {},
       async execute(sql) {
-        if (sql.includes('INSERT INTO Transaksi')) return [{ insertId: 10 }];
+        if (sql.includes('INSERT INTO transaksi')) return [{ insertId: 10 }];
         throw new Error('Unexpected SQL: ' + sql);
       },
     };
@@ -354,8 +354,8 @@ test('transaksiController.createTransaksi: rollback saat qty tidak valid (0, pec
     async rollback() { stockRolledBack = true; },
     release() {},
     async execute(sql) {
-      if (sql.includes('INSERT INTO Transaksi')) return [{ insertId: 11 }];
-      if (sql.includes('FROM Barang')) return [[{ id_barang: 1, nama_barang: 'Beras', stok_swalayan: 2, harga_swalayan: 15000 }]];
+      if (sql.includes('INSERT INTO transaksi')) return [{ insertId: 11 }];
+      if (sql.includes('FROM barang')) return [[{ id_barang: 1, nama_barang: 'Beras', stok_swalayan: 2, harga_swalayan: 15000 }]];
       return [[]];
     },
   };
@@ -388,11 +388,11 @@ test('transaksiController.createTransaksi: tolak pelanggaran batas voucher (non-
       async rollback() { rolledBack = true; },
       release() {},
       async execute(sql) {
-        if (sql.includes('INSERT INTO Transaksi')) return [{ insertId: 20 }];
-        if (sql.includes('FROM Barang')) return [[{ id_barang: 1, nama_barang: 'Item', stok_swalayan: 50, harga_beli: 40000, harga_swalayan: tc.harga }]];
+        if (sql.includes('INSERT INTO transaksi')) return [{ insertId: 20 }];
+        if (sql.includes('FROM barang')) return [[{ id_barang: 1, nama_barang: 'Item', stok_swalayan: 50, harga_beli: 40000, harga_swalayan: tc.harga }]];
         if (sql.includes('INSERT INTO detail_transaksi')) return [{ insertId: 1 }];
-        if (sql.includes('UPDATE Barang')) return [{ affectedRows: 1 }];
-        if (sql.includes('FROM Anggota')) return [[{ nrp: tc.nrp, saldo_voucher: String(tc.saldo) }]];
+        if (sql.includes('UPDATE barang')) return [{ affectedRows: 1 }];
+        if (sql.includes('FROM anggota')) return [[{ nrp: tc.nrp, saldo_voucher: String(tc.saldo) }]];
         return [[]];
       },
     };
@@ -427,8 +427,8 @@ test('transaksiController.createTransaksi: checkout Swalayan positif sukses comm
     release() {},
     async execute(sql, params) {
       queries.push({ sql, params });
-      if (sql.includes('INSERT INTO Transaksi')) return [{ insertId: 88 }];
-      if (sql.includes('FROM Barang')) return [[{ id_barang: 3, nama_barang: 'Minyak 2L', stok_swalayan: 20, harga_beli: 30000, harga_swalayan: 36000 }]];
+      if (sql.includes('INSERT INTO transaksi')) return [{ insertId: 88 }];
+      if (sql.includes('FROM barang')) return [[{ id_barang: 3, nama_barang: 'Minyak 2L', stok_swalayan: 20, harga_beli: 30000, harga_swalayan: 36000 }]];
       return [{ affectedRows: 1 }];
     },
   };
@@ -450,10 +450,10 @@ test('transaksiController.createTransaksi: checkout Swalayan positif sukses comm
     assert.equal(committed, true);
     assert.equal(res.body.id_transaksi, 88);
     assert.equal(res.body.total_bayar, 106000);
-    const updateTrx = queries.find((q) => q.sql.includes('UPDATE Transaksi SET total_bayar'));
+    const updateTrx = queries.find((q) => q.sql.includes('UPDATE transaksi SET total_bayar'));
     assert.ok(updateTrx);
     assert.deepEqual(updateTrx.params, [106000, 16000, 0, 88]);
-    assert.equal(queries.some((q) => q.sql.includes('INSERT INTO Jurnal_Akuntansi')), true);
+    assert.equal(queries.some((q) => q.sql.includes('INSERT INTO jurnal_akuntansi')), true);
   });
 });
 
@@ -481,7 +481,7 @@ test('barangController & anggotaController: memparameterisasi pencarian dan NRP 
     }
   );
 
-  const sqliNrp = "' UNION SELECT * FROM Pengguna--";
+  const sqliNrp = "' UNION SELECT * FROM pengguna--";
   let seenNrpParams = null;
   await withStubbedDb(
     {
@@ -517,8 +517,8 @@ test('pembelianController.createPembelian: menolak item kosong (400) dan id_bara
     async rollback() { rolledBack = true; },
     release() {},
     async execute(sql) {
-      if (sql.includes('INSERT INTO Pembelian')) return [{ insertId: 50 }];
-      if (sql.includes('SELECT nama_barang FROM Barang')) return [[]];
+      if (sql.includes('INSERT INTO pembelian')) return [{ insertId: 50 }];
+      if (sql.includes('SELECT nama_barang FROM barang')) return [[]];
       return [[]];
     },
   };
