@@ -60,7 +60,8 @@ exports.getSupplierById = async (req, res) => {
 };
 
 const HTML_TAG_PATTERN = /[<>]/;
-const VALID_KONTAK_PATTERN = /^[0-9+\-\s()./]+$/;
+const ALLOWED_KONTAK_CHARS = /^[0-9\s\-()]+$/;
+const DOMESTIC_PHONE_REGEX = /^0[0-9]{9,12}$/;
 
 const validateSupplierPayload = ({ nama_supplier, kontak, alamat }) => {
   const cleanNama = nama_supplier !== undefined && nama_supplier !== null ? String(nama_supplier).trim() : '';
@@ -80,8 +81,12 @@ const validateSupplierPayload = ({ nama_supplier, kontak, alamat }) => {
     if (HTML_TAG_PATTERN.test(cleanKontak)) {
       return { error: 'Kontak supplier tidak boleh mengandung tag HTML atau skrip' };
     }
-    if (cleanKontak.length > 25 || !VALID_KONTAK_PATTERN.test(cleanKontak)) {
-      return { error: 'Format nomor kontak/telepon supplier tidak valid (maksimal 25 karakter numerik/telepon)' };
+    if (!ALLOWED_KONTAK_CHARS.test(cleanKontak)) {
+      return { error: 'Nomor telepon supplier hanya boleh berisi angka, spasi, atau tanda hubung' };
+    }
+    const normalizedDigits = cleanKontak.replace(/[\s\-()]/g, '');
+    if (!DOMESTIC_PHONE_REGEX.test(normalizedDigits)) {
+      return { error: 'Nomor telepon supplier harus format domestik Indonesia (10-13 digit diawali angka 0)' };
     }
   }
 

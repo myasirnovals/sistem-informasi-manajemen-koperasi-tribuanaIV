@@ -228,7 +228,7 @@ test('D. Live CRUD lifecycle /api/supplier & validasi negatif mutasi/SHU/malform
   try {
     const createRes = await api('POST', '/api/supplier', {
       token: adminToken,
-      body: { nama_supplier: 'QA Integration Temp Supplier', kontak: '08129999', alamat: 'Batujajar QA' },
+      body: { nama_supplier: 'QA Integration Temp Supplier', kontak: '081299990000', alamat: 'Batujajar QA' },
     });
     assert.equal(createRes.status, 201);
     createdId = createRes.json.id ?? createRes.json.id_supplier;
@@ -240,7 +240,7 @@ test('D. Live CRUD lifecycle /api/supplier & validasi negatif mutasi/SHU/malform
 
     const putRes = await api('PUT', `/api/supplier/${createdId}`, {
       token: adminToken,
-      body: { nama_supplier: 'QA Updated Supplier', kontak: '08120000', alamat: 'Updated' },
+      body: { nama_supplier: 'QA Updated Supplier', kontak: '081200001111', alamat: 'Updated' },
     });
     assert.equal(putRes.status, 200);
 

@@ -15,9 +15,9 @@ CREATE TABLE `supplier` (
 ) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Dumping data for table supplier
-INSERT INTO `supplier` VALUES (1, 'PT. ABC Pemasok', '0812345', 'Jakarta', 1);
-INSERT INTO `supplier` VALUES (2, 'PT. ABC Pemasok', '0812345', 'Jakarta', 1);
-INSERT INTO `supplier` VALUES (3, 'PT. ABC Pemasok', '0812345', 'Jakarta', 1);
+INSERT INTO `supplier` VALUES (1, 'PT. ABC Pemasok', '081234567890', 'Jakarta', 1);
+INSERT INTO `supplier` VALUES (2, 'PT. ABC Pemasok', '081234567890', 'Jakarta', 1);
+INSERT INTO `supplier` VALUES (3, 'PT. ABC Pemasok', '081234567890', 'Jakarta', 1);
 INSERT INTO `supplier` VALUES (4, 'PT.Gulaku', NULL, NULL, 1);
 INSERT INTO `supplier` VALUES (5, 'PT. ABC', NULL, NULL, 1);
 INSERT INTO `supplier` VALUES (6, 'Pt.Djarum', NULL, NULL, 1);
