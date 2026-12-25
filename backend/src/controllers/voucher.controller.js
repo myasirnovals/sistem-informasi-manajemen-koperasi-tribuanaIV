@@ -1,5 +1,31 @@
+const crypto = require('crypto');
 const pool = require('../config/db');
 const { migrateSchemaSync } = require('../../migrations/migration_schema_sync');
+
+const NAMA_BULAN_LOKET = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+
+const generateKodeKlaim = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `KLM-${y}${m}${d}-${suffix}`;
+};
+
+const resolveLoketYear = (rawTahun) => {
+  if (rawTahun === undefined || rawTahun === null || rawTahun === '') {
+    return { valid: true, tahun: new Date().getFullYear() };
+  }
+  const tahunNum = Number(rawTahun);
+  if (!Number.isInteger(tahunNum) || tahunNum < 2000 || tahunNum > 2100) {
+    return { valid: false, message: 'Parameter tahun harus berupa angka bulat antara 2000 sampai 2100' };
+  }
+  return { valid: true, tahun: tahunNum };
+};
 
 let voucherSchemaChecked = false;
 
@@ -283,5 +309,316 @@ exports.triggerAutoDistributionCron = async (req, res) => {
   } catch (error) {
     console.error('[VOUCHER CRON ENDPOINT] Error:', error);
     return res.status(500).json({ message: 'Gagal menjalankan pemeriksaan distribusi voucher otomatis' });
+  }
+};
+
+// GET /api/voucher/loket?tahun=YYYY&search=
+exports.getAllLoketAnggota = async (req, res) => {
+  const connection = await pool.getConnection();
+  try {
+    await ensureVoucherReady(connection);
+
+    const yearCheck = resolveLoketYear(req.query?.tahun);
+    if (!yearCheck.valid) {
+      return res.status(400).json({ message: yearCheck.message });
+    }
+    const { tahun } = yearCheck;
+    const search = req.query?.search ? String(req.query.search).trim() : '';
+
+    const [settings] = await connection.query('SELECT nominal_voucher FROM pengaturan_voucher LIMIT 1');
+    const nominalPerBulan = settings[0] ? parseFloat(settings[0].nominal_voucher || 100000) : 100000;
+
+    let query = `
+      SELECT
+        a.nrp,
+        a.nama,
+        a.pangkat,
+        a.jenis_anggota,
+        CAST(a.saldo_voucher AS DECIMAL(15,2)) AS saldo_voucher,
+        COUNT(k.id_klaim) AS jumlah_bulan_diambil,
+        COALESCE(SUM(k.nominal), 0) AS total_nominal_diambil,
+        MAX(k.waktu_klaim) AS terakhir_klaim
+      FROM anggota a
+      LEFT JOIN klaim_voucher_bulanan k ON a.nrp = k.nrp AND k.tahun = ?
+      WHERE a.is_active = 1
+    `;
+    const params = [tahun];
+
+    if (search) {
+      query += ' AND (a.nrp LIKE ? OR a.nama LIKE ?)';
+      params.push(`%${search}%`, `%${search}%`);
+    }
+
+    query += ' GROUP BY a.nrp, a.nama, a.pangkat, a.jenis_anggota, a.saldo_voucher ORDER BY a.nama ASC';
+
+    let rows;
+    try {
+      [rows] = await connection.query(query, params);
+    } catch (err) {
+      if (err && err.code === 'ER_NO_SUCH_TABLE') {
+        await migrateSchemaSync(connection);
+        [rows] = await connection.query(query, params);
+      } else {
+        throw err;
+      }
+    }
+
+    const data = rows.map((row) => {
+      const diambil = parseInt(row.jumlah_bulan_diambil || 0, 10);
+      const tersimpan = Math.max(0, 12 - diambil);
+      const totalDiambil = parseFloat(row.total_nominal_diambil || 0);
+      return {
+        nrp: row.nrp,
+        nama: row.nama,
+        pangkat: row.pangkat,
+        jenis_anggota: row.jenis_anggota,
+        saldo_voucher: parseFloat(row.saldo_voucher || 0),
+        tahun,
+        jumlah_bulan_diambil: diambil,
+        jumlah_bulan_tersimpan: tersimpan,
+        total_nominal_diambil: totalDiambil,
+        total_akumulasi_tersimpan: tersimpan * nominalPerBulan,
+        terakhir_klaim: row.terakhir_klaim || null
+      };
+    });
+
+    res.status(200).json({
+      tahun,
+      nominal_per_bulan: nominalPerBulan,
+      maksimal_tahunan: nominalPerBulan * 12,
+      data
+    });
+  } catch (error) {
+    console.error('Error in getAllLoketAnggota:', error);
+    res.status(500).json({ message: 'Gagal memuat daftar loket pengambilan voucher anggota' });
+  } finally {
+    connection.release();
+  }
+};
+
+// GET /api/voucher/loket/:nrp?tahun=YYYY
+exports.getLoketVoucherAnggota = async (req, res) => {
+  const connection = await pool.getConnection();
+  try {
+    await ensureVoucherReady(connection);
+
+    const nrp = req.params?.nrp ? String(req.params.nrp).trim() : '';
+    if (!nrp) {
+      return res.status(400).json({ message: 'NRP anggota wajib diisi' });
+    }
+
+    const yearCheck = resolveLoketYear(req.query?.tahun);
+    if (!yearCheck.valid) {
+      return res.status(400).json({ message: yearCheck.message });
+    }
+    const { tahun } = yearCheck;
+
+    const [anggotaRows] = await connection.query(
+      'SELECT nrp, nama, pangkat, jenis_anggota, CAST(saldo_voucher AS DECIMAL(15,2)) AS saldo_voucher, is_active FROM anggota WHERE nrp = ? AND is_active = 1',
+      [nrp]
+    );
+    if (anggotaRows.length === 0) {
+      return res.status(404).json({ message: 'Anggota tidak ditemukan atau tidak aktif' });
+    }
+    const anggota = {
+      ...anggotaRows[0],
+      saldo_voucher: parseFloat(anggotaRows[0].saldo_voucher || 0)
+    };
+
+    const [settings] = await connection.query('SELECT nominal_voucher FROM pengaturan_voucher LIMIT 1');
+    const nominalPerBulan = settings[0] ? parseFloat(settings[0].nominal_voucher || 100000) : 100000;
+
+    let klaimRows;
+    const klaimSql = `
+      SELECT k.id_klaim, k.bulan, k.tahun, k.nominal, k.kode_klaim, k.id_petugas, k.keterangan, k.waktu_klaim,
+             p.nama_pengguna AS nama_petugas, p.username AS username_petugas
+      FROM klaim_voucher_bulanan k
+      LEFT JOIN pengguna p ON k.id_petugas = p.id_pengguna
+      WHERE k.nrp = ? AND k.tahun = ?
+      ORDER BY k.bulan ASC
+    `;
+    try {
+      [klaimRows] = await connection.query(klaimSql, [nrp, tahun]);
+    } catch (err) {
+      if (err && err.code === 'ER_NO_SUCH_TABLE') {
+        await migrateSchemaSync(connection);
+        [klaimRows] = await connection.query(klaimSql, [nrp, tahun]);
+      } else {
+        throw err;
+      }
+    }
+
+    const klaimMap = new Map();
+    for (const row of klaimRows) {
+      klaimMap.set(Number(row.bulan), row);
+    }
+
+    const daftar_bulan = NAMA_BULAN_LOKET.map((namaBulan, index) => {
+      const bulan = index + 1;
+      const klaim = klaimMap.get(bulan);
+      return {
+        bulan,
+        nama_bulan: namaBulan,
+        status: klaim ? 'Sudah Diambil' : 'Tersimpan',
+        nominal: klaim ? parseFloat(klaim.nominal || nominalPerBulan) : nominalPerBulan,
+        kode_klaim: klaim ? klaim.kode_klaim : null,
+        waktu_klaim: klaim ? klaim.waktu_klaim : null,
+        nama_petugas: klaim ? (klaim.nama_petugas || klaim.username_petugas || 'Petugas') : null,
+        keterangan: klaim ? klaim.keterangan : null
+      };
+    });
+
+    const jumlahBulanDiambil = klaimRows.length;
+    const totalNominalDiambil = klaimRows.reduce((acc, r) => acc + parseFloat(r.nominal || nominalPerBulan), 0);
+    const jumlahBulanTersimpan = 12 - jumlahBulanDiambil;
+    const totalAkumulasiTersimpan = jumlahBulanTersimpan * nominalPerBulan;
+
+    res.status(200).json({
+      anggota,
+      tahun,
+      nominal_per_bulan: nominalPerBulan,
+      maksimal_tahunan: nominalPerBulan * 12,
+      ringkasan: {
+        jumlah_bulan_diambil: jumlahBulanDiambil,
+        total_nominal_diambil: totalNominalDiambil,
+        jumlah_bulan_tersimpan: jumlahBulanTersimpan,
+        total_akumulasi_tersimpan: totalAkumulasiTersimpan,
+        saldo_voucher_sistem: anggota.saldo_voucher
+      },
+      daftar_bulan,
+      riwayat_klaim: klaimRows.map((r) => ({
+        id_klaim: r.id_klaim,
+        bulan: Number(r.bulan),
+        nama_bulan: NAMA_BULAN_LOKET[Number(r.bulan) - 1] || `Bulan ${r.bulan}`,
+        tahun: Number(r.tahun),
+        nominal: parseFloat(r.nominal || nominalPerBulan),
+        kode_klaim: r.kode_klaim,
+        nama_petugas: r.nama_petugas || r.username_petugas || 'Petugas',
+        keterangan: r.keterangan || null,
+        waktu_klaim: r.waktu_klaim
+      }))
+    });
+  } catch (error) {
+    console.error('Error in getLoketVoucherAnggota:', error);
+    res.status(500).json({ message: 'Gagal memuat status voucher 12 bulan anggota' });
+  } finally {
+    connection.release();
+  }
+};
+
+// POST /api/voucher/loket/klaim
+exports.klaimVoucherBulanan = async (req, res) => {
+  const { nrp, tahun: rawTahun, bulan_list, keterangan = null } = req.body || {};
+  const cleanNrp = nrp !== undefined && nrp !== null ? String(nrp).trim() : '';
+
+  if (!cleanNrp) {
+    return res.status(400).json({ message: 'NRP anggota wajib diisi' });
+  }
+
+  const yearCheck = resolveLoketYear(rawTahun);
+  if (!yearCheck.valid) {
+    return res.status(400).json({ message: yearCheck.message });
+  }
+  const { tahun } = yearCheck;
+
+  if (!Array.isArray(bulan_list) || bulan_list.length === 0) {
+    return res.status(400).json({ message: 'Pilih minimal 1 bulan untuk klaim voucher fisik' });
+  }
+
+  const uniqueMonths = [];
+  const seen = new Set();
+  for (const rawBulan of bulan_list) {
+    const b = Number(rawBulan);
+    if (!Number.isInteger(b) || b < 1 || b > 12) {
+      return res.status(400).json({ message: 'Bulan klaim harus berupa bilangan bulat antara 1 sampai 12' });
+    }
+    if (!seen.has(b)) {
+      seen.add(b);
+      uniqueMonths.push(b);
+    }
+  }
+  uniqueMonths.sort((a, b) => a - b);
+
+  const connection = await pool.getConnection();
+  try {
+    await ensureVoucherReady(connection);
+    await connection.beginTransaction();
+
+    const [anggotaRows] = await connection.query(
+      'SELECT nrp, nama, pangkat FROM anggota WHERE nrp = ? AND is_active = 1 FOR UPDATE',
+      [cleanNrp]
+    );
+    if (anggotaRows.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({ message: 'Anggota tidak ditemukan atau tidak aktif' });
+    }
+
+    const [settings] = await connection.query('SELECT nominal_voucher FROM pengaturan_voucher LIMIT 1');
+    const nominalPerBulan = settings[0] ? parseFloat(settings[0].nominal_voucher || 100000) : 100000;
+
+    let existingClaims;
+    const checkSql = `
+      SELECT bulan FROM klaim_voucher_bulanan
+      WHERE nrp = ? AND tahun = ? AND bulan IN (${uniqueMonths.map(() => '?').join(', ')})
+      FOR UPDATE
+    `;
+    try {
+      [existingClaims] = await connection.query(checkSql, [cleanNrp, tahun, ...uniqueMonths]);
+    } catch (err) {
+      if (err && err.code === 'ER_NO_SUCH_TABLE') {
+        await migrateSchemaSync(connection);
+        [existingClaims] = await connection.query(checkSql, [cleanNrp, tahun, ...uniqueMonths]);
+      } else {
+        throw err;
+      }
+    }
+
+    if (existingClaims.length > 0) {
+      await connection.rollback();
+      const conflictNames = existingClaims
+        .map((c) => NAMA_BULAN_LOKET[Number(c.bulan) - 1] || `Bulan ${c.bulan}`)
+        .join(', ');
+      return res.status(400).json({
+        message: `Voucher bulan ${conflictNames} (${tahun}) sudah pernah diambil sebelumnya.`
+      });
+    }
+
+    const kodeKlaim = generateKodeKlaim();
+    const idPetugas = req.user?.id_pengguna || null;
+    const cleanKet = keterangan && String(keterangan).trim() !== '' ? String(keterangan).trim() : null;
+
+    for (const bulan of uniqueMonths) {
+      await connection.query(
+        `INSERT INTO klaim_voucher_bulanan (nrp, tahun, bulan, nominal, kode_klaim, id_petugas, keterangan, waktu_klaim)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NOW())`,
+        [cleanNrp, tahun, bulan, nominalPerBulan, kodeKlaim, idPetugas, cleanKet]
+      );
+    }
+
+    await connection.commit();
+
+    const claimedNames = uniqueMonths.map((b) => NAMA_BULAN_LOKET[b - 1]);
+    res.status(201).json({
+      message: `Berhasil mencatat klaim voucher ${uniqueMonths.length} bulan (${claimedNames.join(', ')}) untuk ${anggotaRows[0].nama}.`,
+      data: {
+        kode_klaim: kodeKlaim,
+        nrp: cleanNrp,
+        nama: anggotaRows[0].nama,
+        tahun,
+        bulan_list: uniqueMonths,
+        nama_bulan_list: claimedNames,
+        nominal_per_bulan: nominalPerBulan,
+        total_nominal: nominalPerBulan * uniqueMonths.length
+      }
+    });
+  } catch (error) {
+    await connection.rollback();
+    console.error('Error in klaimVoucherBulanan:', error);
+    if (error && error.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ message: 'Sebagian bulan yang dipilih sudah diklaim sebelumnya.' });
+    }
+    res.status(500).json({ message: 'Gagal mencatat pengambilan voucher bulanan' });
+  } finally {
+    connection.release();
   }
 };
