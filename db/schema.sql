@@ -15,7 +15,7 @@ CREATE TABLE `anggota` (
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`nrp`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS barang;
 CREATE TABLE `barang` (
@@ -42,7 +42,7 @@ CREATE TABLE `barang` (
   KEY `idx_is_active` (`is_active`),
   KEY `fk_barang_supplier` (`id_supplier`),
   CONSTRAINT `fk_barang_supplier` FOREIGN KEY (`id_supplier`) REFERENCES `supplier` (`id_supplier`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=17 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=17 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS detail_pembelian;
 CREATE TABLE `detail_pembelian` (
@@ -59,7 +59,7 @@ CREATE TABLE `detail_pembelian` (
   KEY `id_barang` (`id_barang`),
   CONSTRAINT `detail_pembelian_ibfk_1` FOREIGN KEY (`id_pembelian`) REFERENCES `pembelian` (`id_pembelian`) ON DELETE CASCADE,
   CONSTRAINT `detail_pembelian_ibfk_2` FOREIGN KEY (`id_barang`) REFERENCES `barang` (`id_barang`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS detail_transaksi;
 CREATE TABLE `detail_transaksi` (
@@ -77,7 +77,7 @@ CREATE TABLE `detail_transaksi` (
   KEY `fk_detail_barang` (`id_barang`),
   CONSTRAINT `detail_transaksi_ibfk_1` FOREIGN KEY (`id_transaksi`) REFERENCES `transaksi` (`id_transaksi`),
   CONSTRAINT `fk_detail_barang` FOREIGN KEY (`id_barang`) REFERENCES `barang` (`id_barang`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=51 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=51 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS pembelian;
 CREATE TABLE `pembelian` (
@@ -98,7 +98,7 @@ CREATE TABLE `pembelian` (
   KEY `id_pengguna` (`id_pengguna`),
   CONSTRAINT `pembelian_ibfk_1` FOREIGN KEY (`id_supplier`) REFERENCES `supplier` (`id_supplier`) ON DELETE RESTRICT,
   CONSTRAINT `pembelian_ibfk_2` FOREIGN KEY (`id_pengguna`) REFERENCES `pengguna` (`id_pengguna`) ON DELETE RESTRICT
-) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS pengguna;
 CREATE TABLE `pengguna` (
@@ -112,7 +112,7 @@ CREATE TABLE `pengguna` (
   UNIQUE KEY `username` (`username`),
   KEY `pengguna_ibfk_1` (`id_role`),
   CONSTRAINT `pengguna_ibfk_1` FOREIGN KEY (`id_role`) REFERENCES `role` (`id_role`)
-) ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS role;
 CREATE TABLE `role` (
@@ -120,7 +120,7 @@ CREATE TABLE `role` (
   `nama_role` varchar(50) NOT NULL,
   `deskripsi` text,
   PRIMARY KEY (`id_role`)
-) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS supplier;
 CREATE TABLE `supplier` (
@@ -130,7 +130,7 @@ CREATE TABLE `supplier` (
   `alamat` text,
   `is_active` tinyint(1) DEFAULT '1',
   PRIMARY KEY (`id_supplier`)
-) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS transaksi;
 CREATE TABLE `transaksi` (
@@ -150,7 +150,7 @@ CREATE TABLE `transaksi` (
   KEY `idx_waktu_transaksi` (`waktu_transaksi`),
   CONSTRAINT `fk_transaksi_anggota` FOREIGN KEY (`nrp`) REFERENCES `anggota` (`nrp`) ON DELETE SET NULL,
   CONSTRAINT `transaksi_ibfk_1` FOREIGN KEY (`id_pengguna`) REFERENCES `pengguna` (`id_pengguna`)
-) ENGINE=InnoDB AUTO_INCREMENT=21 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=21 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS void_log;
 CREATE TABLE `void_log` (
@@ -172,7 +172,7 @@ CREATE TABLE `void_log` (
   CONSTRAINT `fk_void_barang` FOREIGN KEY (`id_barang`) REFERENCES `barang` (`id_barang`) ON DELETE SET NULL,
   CONSTRAINT `fk_void_kasir` FOREIGN KEY (`id_kasir`) REFERENCES `pengguna` (`id_pengguna`),
   CONSTRAINT `fk_void_otorisator` FOREIGN KEY (`id_otorisator`) REFERENCES `pengguna` (`id_pengguna`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS rekonsiliasi_kas;
 CREATE TABLE `rekonsiliasi_kas` (
@@ -200,7 +200,7 @@ CREATE TABLE `rekonsiliasi_kas` (
   KEY `fk_rekon_verifikator` (`id_verifikator`),
   CONSTRAINT `fk_rekon_kasir` FOREIGN KEY (`id_kasir`) REFERENCES `pengguna` (`id_pengguna`),
   CONSTRAINT `fk_rekon_verifikator` FOREIGN KEY (`id_verifikator`) REFERENCES `pengguna` (`id_pengguna`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS mutasi_stok;
 CREATE TABLE `mutasi_stok` (
@@ -225,7 +225,7 @@ CREATE TABLE `mutasi_stok` (
   KEY `idx_mutasi_pengguna` (`id_pengguna`),
   CONSTRAINT `fk_mutasi_barang` FOREIGN KEY (`id_barang`) REFERENCES `barang` (`id_barang`) ON DELETE SET NULL,
   CONSTRAINT `fk_mutasi_pengguna` FOREIGN KEY (`id_pengguna`) REFERENCES `pengguna` (`id_pengguna`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS jurnal_akuntansi;
 CREATE TABLE `jurnal_akuntansi` (
@@ -238,7 +238,7 @@ CREATE TABLE `jurnal_akuntansi` (
   `id_transaksi_referensi` int DEFAULT NULL,
   `jenis_referensi` enum('Penjualan','Pembelian','Pelunasan Hutang','Manual') DEFAULT 'Manual',
   PRIMARY KEY (`id_jurnal`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS hutang_supplier;
 CREATE TABLE `hutang_supplier` (
@@ -255,7 +255,7 @@ CREATE TABLE `hutang_supplier` (
   KEY `idx_hutang_supplier` (`id_supplier`),
   CONSTRAINT `fk_hutang_pembelian` FOREIGN KEY (`id_pembelian`) REFERENCES `pembelian` (`id_pembelian`) ON DELETE CASCADE,
   CONSTRAINT `fk_hutang_supplier` FOREIGN KEY (`id_supplier`) REFERENCES `supplier` (`id_supplier`) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS riwayat_cicilan_hutang;
 CREATE TABLE `riwayat_cicilan_hutang` (
@@ -268,7 +268,7 @@ CREATE TABLE `riwayat_cicilan_hutang` (
   PRIMARY KEY (`id_cicilan`),
   KEY `idx_cicilan_hutang` (`id_hutang`),
   CONSTRAINT `fk_cicilan_hutang` FOREIGN KEY (`id_hutang`) REFERENCES `hutang_supplier` (`id_hutang`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS pengaturan_voucher;
 CREATE TABLE `pengaturan_voucher` (
@@ -279,7 +279,7 @@ CREATE TABLE `pengaturan_voucher` (
   `terakhir_distribusi` date DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS log_distribusi_voucher;
 CREATE TABLE `log_distribusi_voucher` (
@@ -293,7 +293,7 @@ CREATE TABLE `log_distribusi_voucher` (
   `eksekutor` varchar(100) DEFAULT 'Sistem',
   PRIMARY KEY (`id_log`),
   UNIQUE KEY `uq_periode_distribusi` (`periode_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS klaim_voucher_bulanan;
 CREATE TABLE `klaim_voucher_bulanan` (
