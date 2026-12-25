@@ -68,10 +68,12 @@ test.after(async () => {
       await db.execute('DELETE FROM transaksi WHERE id_transaksi = ?', [ctx.transaksiId]);
     }
     if (ctx.barangId1) {
+      await db.execute('DELETE FROM penyesuaian_stok WHERE id_barang = ?', [ctx.barangId1]);
       await db.execute('DELETE FROM mutasi_stok WHERE id_barang = ?', [ctx.barangId1]);
       await db.execute('DELETE FROM barang WHERE id_barang = ?', [ctx.barangId1]);
     }
     if (ctx.barangId2) {
+      await db.execute('DELETE FROM penyesuaian_stok WHERE id_barang = ?', [ctx.barangId2]);
       await db.execute('DELETE FROM barang WHERE id_barang = ?', [ctx.barangId2]);
     }
     if (ctx.supplierId) {
@@ -411,4 +413,71 @@ test('IT-12 [Positif & Negatif US-18 Loket Voucher & Aturan Kasir]: klaim multi-
   });
   assert.equal(resGrosirVoucher.status, 400);
   assert.match(resGrosirVoucher.data.message, /hanya berlaku di unit Kasir Swalayan/i);
+});
+
+test('IT-13 [Positif & Negatif US-21 Stock Opname, Barang Rusak, & Peringatan Dini]: opname, rusak/expired, riwayat, & alert stok minimum', async () => {
+  // Barang1 saat ini punya stok_gudang = 15 (20 awal - 5 mutasi di IT-05) & stok_minimal = 3
+  const resOpname = await apiRequest('POST', '/barang/opname', {
+    cookie: ctx.adminCookie,
+    body: {
+      id_barang: ctx.barangId1,
+      lokasi: 'Gudang',
+      stok_fisik: 18,
+      alasan: 'QA Stock Opname fisik lebih 3 pcs'
+    }
+  });
+  assert.equal(resOpname.status, 201);
+  assert.equal(resOpname.data.data.stok_sistem, 15);
+  assert.equal(resOpname.data.data.stok_fisik, 18);
+  assert.equal(resOpname.data.data.selisih, 3);
+  assert.ok(String(resOpname.data.data.kode_penyesuaian).startsWith('OPN-'));
+
+  // Negatif: stok fisik negatif ditolak 400 & role Kasir ditolak 403
+  const resNegOpname = await apiRequest('POST', '/barang/opname', {
+    cookie: ctx.adminCookie,
+    body: { id_barang: ctx.barangId1, lokasi: 'Gudang', stok_fisik: -2, alasan: 'Invalid' }
+  });
+  assert.equal(resNegOpname.status, 400);
+
+  const resKasirOpname = await apiRequest('POST', '/barang/opname', {
+    cookie: ctx.kasirCookie,
+    body: { id_barang: ctx.barangId1, lokasi: 'Gudang', stok_fisik: 18, alasan: 'Kasir coba opname' }
+  });
+  assert.equal(resKasirOpname.status, 403);
+
+  // Positif: catat barang kedaluwarsa 16 unit -> stok Gudang menjadi 2 (<= stok_minimal 3 -> masuk peringatan dini)
+  const resRusak = await apiRequest('POST', '/barang/rusak', {
+    cookie: ctx.adminCookie,
+    body: {
+      id_barang: ctx.barangId1,
+      lokasi: 'Gudang',
+      jumlah: 16,
+      jenis: 'Kedaluwarsa',
+      tanggal_kedaluwarsa: '2026-12-31',
+      alasan: 'QA Kemasan kedaluwarsa'
+    }
+  });
+  assert.equal(resRusak.status, 201);
+  assert.equal(resRusak.data.data.stok_fisik, 2);
+  assert.equal(resRusak.data.data.selisih, -16);
+  assert.ok(String(resRusak.data.data.kode_penyesuaian).startsWith('KDL-'));
+
+  // Negatif: pengurangan melebihi stok tersisa ditolak 400
+  const resOverRusak = await apiRequest('POST', '/barang/rusak', {
+    cookie: ctx.adminCookie,
+    body: { id_barang: ctx.barangId1, lokasi: 'Gudang', jumlah: 50, alasan: 'Melebihi stok' }
+  });
+  assert.equal(resOverRusak.status, 400);
+
+  // Verifikasi riwayat penyesuaian stok & peringatan dini stok minimum
+  const resHistory = await apiRequest('GET', '/barang/opname?limit=20', { cookie: ctx.adminCookie });
+  assert.equal(resHistory.status, 200);
+  const itemLogs = resHistory.data.data.filter((row) => row.id_barang === ctx.barangId1);
+  assert.ok(itemLogs.length >= 2);
+
+  const resAlert = await apiRequest('GET', '/barang/peringatan-stok?lokasi=Gudang', { cookie: ctx.adminCookie });
+  assert.equal(resAlert.status, 200);
+  const flagged = resAlert.data.data.find((b) => b.id_barang === ctx.barangId1);
+  assert.ok(flagged);
+  assert.ok(flagged.lokasi_menipis.includes('Gudang'));
 });
