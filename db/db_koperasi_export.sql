@@ -61,7 +61,7 @@ INSERT INTO `barang` VALUES (16, '123', 'Mie Gaga', NULL, '2000.00', 0, 180, 0, 
 INSERT INTO `barang` VALUES (17, '12345', 'Rokok Djarum', NULL, '10000.00', 0, 47, 0, '12000.00', '0.00', 'Kotak', NULL, 10, 0, 1);
 INSERT INTO `barang` VALUES (18, '56789', 'Le Mineral', NULL, '14000.00', 0, 0, 10, '0.00', '16000.00', NULL, 'DUS', 10, 0, 1);
 INSERT INTO `barang` VALUES (19, '10001', 'Depurasa', NULL, '20000.00', 0, 0, 20, '0.00', '25000.00', NULL, 'DUS', 10, 0, 1);
-INSERT INTO `barang` VALUES (20, '123456789', 'Garam Rukyah', NULL, '125000.00', 0, 110, 13, '15000.00', '150000.00', 'pcs', 'dus', 10, 0, 1);
+INSERT INTO `barang` VALUES (20, '123456789', 'Garam Rukyah', NULL, '12500.00', 0, 110, 13, '15000.00', '150000.00', 'pcs', 'dus', 10, 0, 1);
 
 -- Table structure for detail_pembelian
 DROP TABLE IF EXISTS `detail_pembelian`;
