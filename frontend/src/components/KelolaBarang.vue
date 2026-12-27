@@ -8,6 +8,7 @@ import {
   buildStokBarangWorkbook,
   downloadWorkbook,
 } from '../utils/laporanExport';
+import { getItemLowStockStatus } from '../utils/stockOpname';
 
 const authStore = useAuthStore();
 const user = computed(() => authStore.user);
@@ -326,9 +327,21 @@ const applyFilter = () => {
   fetchBarang();
 };
 
+const totalPeringatanStok = ref(0);
+
+const fetchRingkasanPeringatan = async () => {
+  try {
+    const res = await api.get('/barang/peringatan-stok');
+    totalPeringatanStok.value = Number(res.data?.total_peringatan || 0);
+  } catch {
+    totalPeringatanStok.value = 0;
+  }
+};
+
 onMounted(() => {
   fetchBarang();
   fetchSupplier();
+  fetchRingkasanPeringatan();
 });
 
 // dataDitampilkan simply returns the fetched data
@@ -519,6 +532,36 @@ const bukaCetakStokPDF = async () => {
       </select>
     </div>
 
+    <!-- Banner Peringatan Dini Stok Minimum (US-21) -->
+    <div
+      v-if="totalPeringatanStok > 0"
+      class="px-4 sm:px-8 py-2.5 bg-amber-50 border-b border-amber-200 flex flex-wrap justify-between items-center gap-2 text-xs text-amber-900 flex-shrink-0"
+    >
+      <div class="flex items-center gap-2 font-medium">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-amber-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+        </svg>
+        <span>
+          <strong>Peringatan Dini Stok Minimum:</strong> {{ totalPeringatanStok }} barang memiliki stok &le; batas minimal (Gudang/Swalayan/Grosir).
+        </span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          @click="filterStok = 'Stok Menipis'; applyFilter()"
+          class="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-bold whitespace-nowrap"
+        >
+          Lihat Stok Menipis
+        </button>
+        <router-link
+          to="/stock-opname"
+          class="px-2.5 py-1 rounded border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 font-bold whitespace-nowrap"
+        >
+          Stock Opname &rarr;
+        </router-link>
+      </div>
+    </div>
+
     <!-- Tabel Data -->
     <div class="flex-1 overflow-auto p-4 sm:p-8 pt-4">
       <div class="border border-slate-200 rounded-lg shadow-sm overflow-x-auto bg-white">
@@ -547,19 +590,35 @@ const bukaCetakStokPDF = async () => {
               <td colspan="9" class="px-5 py-12 text-center text-slate-400">Barang tidak ditemukan.</td>
             </tr>
             <tr v-else v-for="(item, index) in dataDitampilkan" :key="item.id_barang || index" class="border-b border-slate-100 hover:bg-slate-50 transition-colors">
-              <td class="px-5 py-3 font-medium text-slate-800">{{ item.nama_barang }}</td>
+              <td class="px-5 py-3 font-medium text-slate-800">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span>{{ item.nama_barang }}</span>
+                  <span
+                    v-if="getItemLowStockStatus(item).isLow"
+                    class="px-1.5 py-0.5 rounded text-[10px] font-bold"
+                    :class="getItemLowStockStatus(item).status === 'Habis' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'"
+                    :title="`Batas minimal: ${item.stok_minimal || 10}`"
+                  >
+                    {{ getItemLowStockStatus(item).status }} (Min {{ item.stok_minimal || 10 }})
+                  </span>
+                </div>
+              </td>
               <td class="px-5 py-3 text-slate-500">{{ item.golongan }}</td>
               <td class="px-5 py-3 text-right text-slate-700">{{ formatRupiah(item.harga_beli) }}</td>
               <td class="px-5 py-3 text-right text-slate-700">{{ formatRupiah(item.harga_swalayan) }}</td>
               <td class="px-5 py-3 text-right text-slate-700">{{ formatRupiah(item.harga_grosir) }}</td>
-              <td class="px-5 py-3 text-center text-slate-700 font-bold bg-blue-50">{{ item.stok_gudang || 0 }}</td>
+              <td class="px-5 py-3 text-center font-bold bg-blue-50">
+                <span :class="Number(item.stok_gudang || 0) <= Number(item.stok_minimal || 10) ? 'text-red-600 bg-red-50 px-2 py-1 rounded border border-red-200' : 'text-slate-700'">
+                  {{ item.stok_gudang || 0 }}
+                </span>
+              </td>
               <td class="px-5 py-3 text-center">
-                <span :class="(item.stok_swalayan || 0) <= 5 ? 'text-red-600 font-bold bg-red-50 px-2 py-1 rounded border border-red-200' : 'text-slate-700'">
+                <span :class="Number(item.stok_swalayan || 0) <= Number(item.stok_minimal || 10) ? 'text-red-600 font-bold bg-red-50 px-2 py-1 rounded border border-red-200' : 'text-slate-700'">
                   {{ item.stok_swalayan || 0 }} {{ item.satuan_swalayan }}
                 </span>
               </td>
               <td class="px-5 py-3 text-center">
-                <span :class="(item.stok_grosir || 0) <= 5 ? 'text-red-600 font-bold bg-red-50 px-2 py-1 rounded border border-red-200' : 'text-slate-700'">
+                <span :class="Number(item.stok_grosir || 0) <= Number(item.stok_minimal || 10) ? 'text-red-600 font-bold bg-red-50 px-2 py-1 rounded border border-red-200' : 'text-slate-700'">
                   {{ item.stok_grosir || 0 }} {{ item.satuan_grosir }}
                 </span>
               </td>

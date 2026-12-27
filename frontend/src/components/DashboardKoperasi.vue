@@ -1,7 +1,12 @@
 <script setup>
-import { ref, onMounted } from 'vue';
-
+import { ref, computed, onMounted } from 'vue';
 import api from '../services/api';
+import { useAuthStore } from '../stores/auth';
+import { canAccessPath } from '../utils/rbac';
+import { getItemLowStockStatus } from '../utils/stockOpname';
+
+const authStore = useAuthStore();
+const canOpenStockOpname = computed(() => canAccessPath(authStore.userRole, '/stock-opname'));
 
 const userName = ref('Admin');
 
@@ -37,12 +42,21 @@ const fetchDashboardData = async () => {
       tooltipGrosir: g.grosir
     }));
 
-    const peringatanStokData = response.data.peringatanStok.map(stok => ({
-      nama: stok.nama,
-      kode: stok.kode,
-      sisa: Math.min(stok.stok_swalayan, stok.stok_grosir),
-      min: stok.min
-    }));
+    const peringatanStokData = response.data.peringatanStok.map((stok) => {
+      const info = getItemLowStockStatus(stok);
+      return {
+        id_barang: stok.id_barang,
+        nama: stok.nama,
+        kode: stok.kode,
+        stok_gudang: Number(stok.stok_gudang ?? 0),
+        stok_swalayan: Number(stok.stok_swalayan ?? 0),
+        stok_grosir: Number(stok.stok_grosir ?? 0),
+        sisa: info.lowestStock,
+        min: info.minStock,
+        status: info.status,
+        lokasiMenipis: info.lokasiMenipis,
+      };
+    });
     peringatanStok.value = peringatanStokData;
     transaksiTerbaru.value = response.data.transaksiTerbaru;
   } catch (error) {
@@ -137,19 +151,43 @@ onMounted(() => {
 
         <!-- Peringatan Stok (1 Kolom pada Desktop) -->
         <div class="lg:col-span-1 bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
-          <div class="flex items-center gap-2 mb-4">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-            <h3 class="text-base font-bold text-slate-800">Peringatan Stok</h3>
+          <div class="flex items-center justify-between gap-2 mb-4">
+            <div class="flex items-center gap-2">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
+              <h3 class="text-base font-bold text-slate-800">Peringatan Stok</h3>
+            </div>
+            <router-link
+              v-if="canOpenStockOpname"
+              to="/stock-opname"
+              class="text-xs font-bold text-blue-600 hover:underline whitespace-nowrap"
+            >
+              Stock Opname &rarr;
+            </router-link>
           </div>
-          <div class="flex flex-col gap-4 max-h-[250px] overflow-y-auto pr-2">
-            <div v-for="(stok, index) in peringatanStok" :key="index" class="border-b border-slate-100 pb-3 last:border-0">
-              <div class="flex justify-between items-start mb-1">
-                <p class="text-sm font-semibold text-slate-800">{{ stok.nama }}</p>
-                <span class="text-xs font-bold text-red-600 bg-red-50 px-2 py-0.5 rounded">{{ stok.sisa }} / {{ stok.min }}</span>
+          <div v-if="peringatanStok.length === 0" class="py-8 text-center text-xs text-emerald-600 font-semibold">
+            Seluruh stok berada di atas batas minimum.
+          </div>
+          <div v-else class="flex flex-col gap-3 max-h-[250px] overflow-y-auto pr-2">
+            <div v-for="(stok, index) in peringatanStok" :key="stok.id_barang || index" class="border-b border-slate-100 pb-3 last:border-0">
+              <div class="flex justify-between items-start gap-2 mb-1">
+                <p class="text-sm font-semibold text-slate-800 leading-snug">{{ stok.nama }}</p>
+                <span
+                  class="text-[11px] font-bold px-2 py-0.5 rounded whitespace-nowrap"
+                  :class="stok.status === 'Habis' ? 'text-red-700 bg-red-100' : 'text-amber-800 bg-amber-100'"
+                >
+                  {{ stok.status }} · {{ stok.sisa }}/{{ stok.min }}
+                </span>
               </div>
-              <p class="text-xs text-slate-500">{{ stok.kode }}</p>
+              <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500">
+                <span>{{ stok.kode || '-' }}</span>
+                <div class="flex flex-wrap gap-1">
+                  <span :class="stok.stok_gudang <= stok.min ? 'text-red-600 font-bold' : ''">G:{{ stok.stok_gudang }}</span>
+                  <span :class="stok.stok_swalayan <= stok.min ? 'text-red-600 font-bold' : ''">S:{{ stok.stok_swalayan }}</span>
+                  <span :class="stok.stok_grosir <= stok.min ? 'text-red-600 font-bold' : ''">Gr:{{ stok.stok_grosir }}</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>

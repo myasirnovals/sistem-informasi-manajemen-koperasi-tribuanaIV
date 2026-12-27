@@ -88,17 +88,32 @@ const fetchLaporanHarian = async () => {
   }
 };
 
+// Notifikasi Modal Seragam (TC-S3-04: pengganti dialog browser bawaan)
+const isNotifModalOpen = ref(false);
+const notifTitle = ref('Pemberitahuan');
+const notifMessage = ref('');
+const tampilkanNotif = (title, message) => {
+  notifTitle.value = title;
+  notifMessage.value = message;
+  isNotifModalOpen.value = true;
+};
+const tutupNotif = () => {
+  isNotifModalOpen.value = false;
+};
+
 // Void Transaksi (Di Laporan Harian)
 const isVoidModalOpen = ref(false);
 const transaksiToVoid = ref(null);
 const voidSupervisorPin = ref('');
 const voidAlasan = ref('');
+const voidErrorMessage = ref('');
 const isSubmittingVoid = ref(false);
 
 const bukaModalVoid = (trx) => {
   transaksiToVoid.value = trx;
   voidSupervisorPin.value = '';
   voidAlasan.value = '';
+  voidErrorMessage.value = '';
   isVoidModalOpen.value = true;
 };
 const tutupModalVoid = () => {
@@ -106,10 +121,12 @@ const tutupModalVoid = () => {
   transaksiToVoid.value = null;
   voidSupervisorPin.value = '';
   voidAlasan.value = '';
+  voidErrorMessage.value = '';
 };
 const submitVoid = async () => {
+  voidErrorMessage.value = '';
   if (!voidAlasan.value.trim() || !voidSupervisorPin.value.trim()) {
-    alert('Alasan pembatalan dan PIN supervisor wajib diisi.');
+    voidErrorMessage.value = 'Alasan pembatalan dan PIN supervisor wajib diisi.';
     return;
   }
   try {
@@ -118,12 +135,12 @@ const submitVoid = async () => {
       alasan: voidAlasan.value.trim(),
       supervisor_pin: voidSupervisorPin.value.trim()
     });
-    alert('Transaksi berhasil dibatalkan (Void).');
     tutupModalVoid();
+    tampilkanNotif('Void Berhasil', 'Transaksi berhasil dibatalkan (Void) dan dicatat ke log audit.');
     await fetchLaporanHarian();
   } catch (error) {
     console.error('Error void transaksi:', error);
-    alert(error.response?.data?.message || 'Gagal melakukan void transaksi.');
+    voidErrorMessage.value = error.response?.data?.message || 'Gagal melakukan void transaksi.';
   } finally {
     isSubmittingVoid.value = false;
   }
@@ -1822,6 +1839,9 @@ onMounted(() => {
             <label class="block text-xs font-semibold text-slate-600 mb-1">PIN Supervisor / Admin Sistem <span class="text-red-500">*</span></label>
             <input type="password" v-model="voidSupervisorPin" placeholder="Masukkan PIN supervisor" class="w-full border border-slate-300 px-3 py-2 rounded-md text-sm focus:outline-none focus:border-red-500">
           </div>
+          <div v-if="voidErrorMessage" class="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded text-xs font-semibold" role="alert">
+            {{ voidErrorMessage }}
+          </div>
         </div>
 
         <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-3 flex-shrink-0">
@@ -1831,6 +1851,17 @@ onMounted(() => {
             <span v-else>Void Sekarang</span>
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- MODAL NOTIFIKASI SERAGAM (TC-S3-04) -->
+    <div v-if="isNotifModalOpen" class="fixed inset-0 z-[75] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+      <div class="bg-white w-full max-w-sm rounded-xl shadow-xl p-6 text-center space-y-3">
+        <h3 class="font-bold text-lg text-slate-800">{{ notifTitle }}</h3>
+        <p class="text-sm text-slate-600">{{ notifMessage }}</p>
+        <button type="button" @click="tutupNotif" class="px-6 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-md w-full">
+          Tutup
+        </button>
       </div>
     </div>
 

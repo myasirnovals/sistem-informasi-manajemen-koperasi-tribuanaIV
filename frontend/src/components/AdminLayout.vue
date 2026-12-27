@@ -107,6 +107,13 @@ const prosesLogout = async () => {
             Kelola Anggota
           </router-link>
 
+          <router-link v-if="canSee('/loket-voucher')" to="/loket-voucher" 
+            class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
+            :class="route.path === '/loket-voucher' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z" /></svg>
+            Loket Voucher
+          </router-link>
+
           <router-link v-if="canSee('/kelola-supplier')" to="/kelola-supplier" 
             class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
             :class="route.path === '/kelola-supplier' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
@@ -126,6 +133,13 @@ const prosesLogout = async () => {
             :class="route.path === '/mutasi-stok' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
             Mutasi Stok Gudang
+          </router-link>
+
+          <router-link v-if="canSee('/stock-opname')" to="/stock-opname"
+            class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors"
+            :class="route.path === '/stock-opname' ? 'bg-blue-600 text-white font-bold shadow-sm' : 'text-slate-600 font-medium hover:bg-slate-100'">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" /></svg>
+            Stock Opname &amp; Rusak
           </router-link>
 
           <router-link v-if="canSee('/laporan-akuntansi')" to="/laporan-akuntansi" 

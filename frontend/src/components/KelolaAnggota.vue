@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue';
 import api from '../services/api';
 import * as XLSX from 'xlsx';
+import { validateAnggotaForm } from '../utils/factualValidation';
 
 const searchQuery = ref('');
 const activeTab = ref('Semua');
@@ -411,19 +412,14 @@ const bukaModalEdit = (item) => {
 const tutupModal = () => isModalOpen.value = false;
 
 const simpanAnggota = async () => {
-  if (!formAnggota.value.nrp || !formAnggota.value.nama || !formAnggota.value.pangkat) {
-    tampilkanNotif('Gagal', 'NRP, Nama, dan Pangkat wajib diisi.');
-    return;
-  }
-
-  const saldoVoucherNum = Number(formAnggota.value.saldo_voucher ?? 0);
-  if (!Number.isFinite(saldoVoucherNum) || saldoVoucherNum < 0) {
-    tampilkanNotif('Gagal', 'Saldo voucher tidak boleh bernilai negatif.');
+  const check = validateAnggotaForm(formAnggota.value);
+  if (!check.valid) {
+    tampilkanNotif('Gagal', check.message);
     return;
   }
 
   try {
-    const dataToSend = { ...formAnggota.value, saldo_voucher: saldoVoucherNum };
+    const dataToSend = { ...formAnggota.value, ...check.data };
 
     if (modalMode.value === 'tambah') {
       await api.post('/anggota', dataToSend);
@@ -461,28 +457,28 @@ const konfirmasiHapus = async () => {
   <main class="flex-1 flex flex-col h-full overflow-hidden bg-white w-full">
     
     <!-- Header -->
-    <header class="px-8 py-6 border-b border-slate-200 flex justify-between items-center flex-shrink-0">
+    <header class="px-4 sm:px-8 py-4 sm:py-6 border-b border-slate-200 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-3 flex-shrink-0">
       <div>
-        <h1 class="text-2xl font-bold text-slate-800">Kelola Anggota</h1>
-        <p class="text-sm text-slate-500 mt-1">Data nominatif anggota koperasi dan saldo voucher.</p>
+        <h1 class="text-xl sm:text-2xl font-bold text-slate-800">Kelola Anggota</h1>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1">Data nominatif anggota koperasi dan saldo voucher.</p>
       </div>
-      <div class="flex gap-2">
-        <button @click="bukaModalImpor" class="bg-teal-600 hover:bg-teal-700 text-white font-semibold py-2 px-4 rounded-md shadow-sm transition-colors flex items-center gap-2">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
+      <div class="flex flex-wrap gap-2 w-full xl:w-auto">
+        <button @click="bukaModalImpor" class="bg-teal-600 hover:bg-teal-700 text-white font-semibold py-2 px-3 rounded-md shadow-sm transition-colors flex items-center gap-1.5 text-xs sm:text-sm whitespace-nowrap">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
           <span>Impor Excel</span>
         </button>
-        <button @click="exportExcelAll" :disabled="isExporting" class="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold py-2 px-4 rounded-md shadow-sm transition-colors flex items-center gap-2">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+        <button @click="exportExcelAll" :disabled="isExporting" class="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold py-2 px-3 rounded-md shadow-sm transition-colors flex items-center gap-1.5 text-xs sm:text-sm whitespace-nowrap">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
           <span v-if="isExporting">Mengunduh...</span>
           <span v-else>Ekspor Excel</span>
         </button>
-        <button @click="bukaModalDistribusi" :disabled="isDistributing" class="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-semibold py-2 px-4 rounded-md shadow-sm transition-colors flex items-center gap-2">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+        <button @click="bukaModalDistribusi" :disabled="isDistributing" class="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-semibold py-2 px-3 rounded-md shadow-sm transition-colors flex items-center gap-1.5 text-xs sm:text-sm whitespace-nowrap">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
           <span v-if="isDistributing">Memproses...</span>
           <span v-else>Distribusi Voucher</span>
         </button>
-        <button @click="bukaModalTambah" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-md shadow-sm transition-colors flex items-center gap-2">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
+        <button @click="bukaModalTambah" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-3 rounded-md shadow-sm transition-colors flex items-center gap-1.5 text-xs sm:text-sm whitespace-nowrap">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
           Tambah Anggota
         </button>
       </div>
@@ -490,12 +486,12 @@ const konfirmasiHapus = async () => {
     </header>
 
     <!-- Toolbar & Tabs -->
-    <div class="px-8 py-4 border-b border-slate-100 flex flex-col sm:flex-row gap-4 bg-slate-50 flex-shrink-0 justify-between items-start sm:items-center">
-      <div class="flex gap-1 bg-slate-200/50 p-1 rounded-lg">
-        <button @click="activeTab = 'Semua'; applyFilter()" :class="['px-4 py-1.5 rounded-md text-sm font-medium transition-colors', activeTab === 'Semua' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700']">Semua</button>
-        <button @click="activeTab = 'Militer'; applyFilter()" :class="['px-4 py-1.5 rounded-md text-sm font-medium transition-colors', activeTab === 'Militer' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700']">Militer</button>
-        <button @click="activeTab = 'PNS'; applyFilter()" :class="['px-4 py-1.5 rounded-md text-sm font-medium transition-colors', activeTab === 'PNS' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700']">PNS</button>
-        <button @click="activeTab = 'PPPK'; applyFilter()" :class="['px-4 py-1.5 rounded-md text-sm font-medium transition-colors', activeTab === 'PPPK' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700']">PPPK</button>
+    <div class="px-4 sm:px-8 py-4 border-b border-slate-100 flex flex-col sm:flex-row gap-3 sm:gap-4 bg-slate-50 flex-shrink-0 justify-between items-start sm:items-center">
+      <div class="flex flex-wrap gap-1 bg-slate-200/50 p-1 rounded-lg">
+        <button @click="activeTab = 'Semua'; applyFilter()" :class="['px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors whitespace-nowrap', activeTab === 'Semua' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700']">Semua</button>
+        <button @click="activeTab = 'Militer'; applyFilter()" :class="['px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors whitespace-nowrap', activeTab === 'Militer' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700']">Militer</button>
+        <button @click="activeTab = 'PNS'; applyFilter()" :class="['px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors whitespace-nowrap', activeTab === 'PNS' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700']">PNS</button>
+        <button @click="activeTab = 'PPPK'; applyFilter()" :class="['px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors whitespace-nowrap', activeTab === 'PPPK' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700']">PPPK</button>
       </div>
       <div class="relative w-full sm:w-72">
         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 absolute left-3 top-2.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
@@ -504,9 +500,9 @@ const konfirmasiHapus = async () => {
     </div>
 
     <!-- Table -->
-    <div class="flex-1 overflow-auto p-8 pt-4">
-      <div class="border border-slate-200 rounded-lg shadow-sm overflow-hidden bg-white">
-        <table class="w-full text-left text-sm text-slate-600">
+    <div class="flex-1 overflow-auto p-4 sm:p-8 pt-4">
+      <div class="border border-slate-200 rounded-lg shadow-sm overflow-x-auto bg-white">
+        <table class="w-full min-w-[680px] text-left text-sm text-slate-600">
           <thead class="bg-slate-100 text-slate-600 uppercase font-bold text-[11px] tracking-wider border-b border-slate-200 sticky top-0 z-10">
             <tr>
               <th class="px-5 py-4 w-1/4">Nama Lengkap</th>
@@ -578,8 +574,8 @@ const konfirmasiHapus = async () => {
         </div>
         <div class="p-6 flex flex-col gap-4">
           <div>
-            <label class="block text-sm font-semibold text-slate-700 mb-1">NRP / NIP</label>
-            <input type="text" v-model="formAnggota.nrp" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
+            <label for="anggota-nrp" class="block text-sm font-semibold text-slate-700 mb-1">NRP / NIP</label>
+            <input id="anggota-nrp" type="text" minlength="3" maxlength="50" v-model="formAnggota.nrp" placeholder="Minimal 3 karakter alfanumerik" class="w-full border border-slate-300 px-3 py-2 rounded-md focus:outline-none focus:border-blue-600">
           </div>
           <div>
             <label class="block text-sm font-semibold text-slate-700 mb-1">Nama Lengkap</label>

@@ -191,30 +191,30 @@ onMounted(() => {
 
 <template>
   <main class="flex-1 flex flex-col h-full overflow-hidden bg-white w-full">
-    <header class="px-8 py-6 border-b border-slate-200 flex justify-between items-center flex-shrink-0 bg-white print:hidden">
+    <header class="px-4 sm:px-8 py-4 sm:py-6 border-b border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-3 flex-shrink-0 bg-white print:hidden">
       <div>
-        <h1 class="text-2xl font-bold text-slate-800">Mutasi Stok Gudang ke Toko</h1>
-        <p class="text-sm text-slate-500 mt-1">Pemindahan stok dari Gudang Utama ke rak Swalayan atau Grosir disertai bukti mutasi.</p>
+        <h1 class="text-xl sm:text-2xl font-bold text-slate-800">Mutasi Stok Gudang ke Toko</h1>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1">Pemindahan stok dari Gudang Utama ke rak Swalayan atau Grosir disertai bukti mutasi.</p>
       </div>
-      <div class="flex bg-slate-100 p-1 rounded-lg">
+      <div class="flex flex-wrap bg-slate-100 p-1 rounded-lg gap-1 max-w-full">
         <button
           @click="activeTab = 'Mutasi Baru'"
           :class="activeTab === 'Mutasi Baru' ? 'bg-white shadow-sm font-bold text-slate-800' : 'text-slate-500 hover:text-slate-700'"
-          class="px-4 py-2 rounded-md text-sm transition-all"
+          class="px-3 py-2 rounded-md text-xs sm:text-sm whitespace-nowrap transition-all"
         >
           Form Mutasi Stok
         </button>
         <button
           @click="activeTab = 'Riwayat Mutasi'; fetchRiwayatMutasi()"
           :class="activeTab === 'Riwayat Mutasi' ? 'bg-white shadow-sm font-bold text-slate-800' : 'text-slate-500 hover:text-slate-700'"
-          class="px-4 py-2 rounded-md text-sm transition-all ml-1"
+          class="px-3 py-2 rounded-md text-xs sm:text-sm whitespace-nowrap transition-all"
         >
           Riwayat & Bukti Mutasi
         </button>
       </div>
     </header>
 
-    <div class="flex-1 overflow-auto bg-slate-50 p-8 print:hidden">
+    <div class="flex-1 overflow-auto bg-slate-50 p-4 sm:p-8 print:hidden">
       <!-- TAB 1: FORM MUTASI BARU -->
       <div v-if="activeTab === 'Mutasi Baru'" class="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full">
         <!-- Daftar Barang Gudang -->
@@ -237,13 +237,13 @@ onMounted(() => {
               <input type="checkbox" v-model="hanyaStokKritis" @change="fetchBarangGudang" class="rounded text-blue-600">
               Toko Kritis
             </label>
-            <button @click="fetchBarangGudang" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-2 rounded-md text-xs">
+            <button @click="fetchBarangGudang" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-2 rounded-md text-xs whitespace-nowrap">
               Cari
             </button>
           </div>
 
-          <div class="flex-1 overflow-auto">
-            <table class="w-full text-left text-sm text-slate-600">
+          <div class="flex-1 overflow-x-auto overflow-y-auto">
+            <table class="w-full min-w-[540px] text-left text-sm text-slate-600">
               <thead class="bg-slate-100 text-slate-600 uppercase font-bold text-[11px] tracking-wider border-b border-slate-200 sticky top-0 z-10">
                 <tr>
                   <th class="px-4 py-3">Barang</th>
@@ -421,8 +421,8 @@ onMounted(() => {
           <span class="text-xs text-slate-500">{{ daftarRiwayat.length }} bukti mutasi tercatat</span>
         </div>
 
-        <div class="flex-1 overflow-auto">
-          <table class="w-full text-left text-sm text-slate-600">
+        <div class="flex-1 overflow-x-auto overflow-y-auto">
+          <table class="w-full min-w-[720px] text-left text-sm text-slate-600">
             <thead class="bg-slate-100 text-slate-600 uppercase font-bold text-[11px] tracking-wider border-b border-slate-200 sticky top-0 z-10">
               <tr>
                 <th class="px-5 py-3">Kode Bukti</th>
