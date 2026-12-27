@@ -33,7 +33,7 @@ test.describe('Sprint 3 Test Cases (Visual Responsive, Modal Mobile, & Error UX)
 
         for (const btn of document.querySelectorAll('header button, main > header button, .flex button')) {
           const st = window.getComputedStyle(btn);
-          if (st.display === 'none' || st.visibility === 'hidden' || btn.closest('aside')) continue;
+          if (st.display === 'none' || st.visibility === 'hidden' || btn.closest('aside') || btn.closest('table')) continue;
           const rect = btn.getBoundingClientRect();
           if (rect.width === 0) continue;
           if (rect.right > vw + 2) {

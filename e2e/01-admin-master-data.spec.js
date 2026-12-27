@@ -160,7 +160,7 @@ test.describe('E2E Admin Master Data (Barang, Anggota, Supplier)', () => {
     try {
       await page.getByRole('button', { name: 'Tambah Supplier' }).click();
       await page.locator('.fixed input[type="text"]').nth(0).fill(tempName);
-      await page.locator('.fixed input[type="text"]').nth(1).fill('08123456789');
+      await page.locator('#supplier-kontak').fill('08123456789');
       await page.locator('.fixed textarea').fill('Jl. QA Batujajar');
       await page.getByRole('button', { name: 'Simpan' }).click();
       await page.getByRole('button', { name: 'Tutup' }).click();
@@ -176,7 +176,7 @@ test.describe('E2E Admin Master Data (Barang, Anggota, Supplier)', () => {
 
       await page.getByRole('button', { name: 'Edit' }).first().click();
       const longPhone = '0'.repeat(75);
-      await page.locator('.fixed input[type="text"]').nth(1).fill(longPhone);
+      await page.locator('#supplier-kontak').fill(longPhone);
       await page.locator('.fixed textarea').fill('function nama(a, b) { return a; }');
       await page.getByRole('button', { name: 'Simpan' }).click();
       await page.getByRole('button', { name: 'Tutup' }).click();
