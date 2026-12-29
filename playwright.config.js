@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const remoteBaseUrl = process.env.PLAYWRIGHT_BASE_URL;
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -9,7 +11,7 @@ export default defineConfig({
   timeout: 45000,
   reporter: [['html', { open: 'never' }], ['list']],
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: remoteBaseUrl || 'http://localhost:5173',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
@@ -20,20 +22,22 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
   ],
-  webServer: [
-    {
-      command: 'node src/index.js',
-      cwd: './backend',
-      url: 'http://127.0.0.1:3000',
-      reuseExistingServer: true,
-      timeout: 30000,
-    },
-    {
-      command: 'npm run dev',
-      cwd: './frontend',
-      url: 'http://localhost:5173',
-      reuseExistingServer: true,
-      timeout: 30000,
-    },
-  ],
+  webServer: remoteBaseUrl
+    ? undefined
+    : [
+        {
+          command: 'node src/index.js',
+          cwd: './backend',
+          url: 'http://127.0.0.1:3000',
+          reuseExistingServer: true,
+          timeout: 30000,
+        },
+        {
+          command: 'npm run dev',
+          cwd: './frontend',
+          url: 'http://localhost:5173',
+          reuseExistingServer: true,
+          timeout: 30000,
+        },
+      ],
 });
