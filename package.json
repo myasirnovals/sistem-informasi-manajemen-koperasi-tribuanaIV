@@ -9,6 +9,7 @@
     "build": "npm --prefix frontend run build",
     "install:all": "npm install && cd backend && npm install && cd ../frontend && npm install",
     "test:unit": "npm --prefix backend test && npm --prefix frontend test",
+    "test:vercel-smoke": "node scripts/vercel-smoke-test.mjs",
     "test:integration": "npm --prefix backend run test:integration",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
