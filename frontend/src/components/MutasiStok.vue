@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import api from '../services/api';
+import { KOP_RESMI } from '../utils/laporanExport';
 
 const activeTab = ref('Mutasi Baru'); // 'Mutasi Baru' | 'Riwayat Mutasi'
 const isLoadingBarang = ref(false);
@@ -470,17 +471,36 @@ onMounted(() => {
     </div>
 
     <!-- MODAL BUKTI MUTASI STOK -->
-    <div v-if="isBuktiModalOpen && buktiMutasiAktif" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 print:static print:bg-white print:p-0">
-      <div class="bg-white w-full max-w-lg rounded-xl shadow-xl overflow-hidden print:shadow-none print:max-w-full">
-        <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center print:bg-white">
-          <div>
-            <h3 class="font-bold text-lg text-slate-800">Bukti Mutasi Stok Gudang</h3>
-            <p class="text-xs font-mono text-blue-700 font-bold">{{ buktiMutasiAktif.kode_mutasi }}</p>
-          </div>
-          <button @click="isBuktiModalOpen = false" class="text-slate-400 hover:text-slate-600 print:hidden">✕</button>
+    <div
+      v-if="isBuktiModalOpen && buktiMutasiAktif"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 overflow-y-auto print:static print:block print:bg-white print:p-0 print:backdrop-blur-none"
+    >
+      <div class="bg-white w-full max-w-lg rounded-xl shadow-xl overflow-hidden my-auto max-h-[90vh] flex flex-col print:shadow-none print:max-w-full print:max-h-none print:overflow-visible print:rounded-none">
+        <!-- Header Aksi Modal (Tersembunyi saat print) -->
+        <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center print:hidden">
+          <h3 class="font-bold text-base text-slate-800">Pratinjau Bukti Mutasi Stok</h3>
+          <button
+            type="button"
+            aria-label="Tutup modal bukti mutasi"
+            @click="isBuktiModalOpen = false"
+            class="text-slate-400 hover:text-slate-600"
+          >✕</button>
         </div>
 
-        <div class="p-6 flex flex-col gap-4 text-sm">
+        <!-- Area Dokumen Cetak Resmi (#printable-report) -->
+        <div id="printable-report" class="p-6 flex flex-col gap-4 text-sm overflow-y-auto bg-white">
+          <!-- Kop Resmi Koperasi Tribuana IV -->
+          <div class="text-center border-b-2 border-slate-800 pb-3">
+            <h2 class="text-base font-black tracking-wide text-slate-900">{{ KOP_RESMI.instansi }}</h2>
+            <p class="text-[11px] font-bold tracking-wider text-slate-700 mt-0.5">{{ KOP_RESMI.subInstansi }}</p>
+            <p class="text-[10px] text-slate-600 mt-0.5">{{ KOP_RESMI.alamat }}</p>
+          </div>
+
+          <div class="text-center">
+            <h3 class="font-bold text-base text-slate-900 uppercase">Bukti Mutasi Stok Gudang</h3>
+            <p class="text-xs font-mono text-blue-700 font-bold mt-0.5">{{ buktiMutasiAktif.kode_mutasi }}</p>
+          </div>
+
           <div class="grid grid-cols-2 gap-3 bg-slate-50 p-4 rounded-lg border border-slate-200">
             <div><span class="text-xs text-slate-500 block">Waktu Mutasi</span><b>{{ formatDateTime(buktiMutasiAktif.created_at) }}</b></div>
             <div><span class="text-xs text-slate-500 block">Petugas</span><b>{{ buktiMutasiAktif.nama_petugas }}</b></div>
@@ -517,6 +537,20 @@ onMounted(() => {
 
           <div v-if="buktiMutasiAktif.catatan" class="text-xs bg-blue-50 border border-blue-100 p-3 rounded text-slate-700">
             <b>Catatan:</b> {{ buktiMutasiAktif.catatan }}
+          </div>
+
+          <!-- Blok Tanda Tangan (Hanya tampil saat cetak) -->
+          <div class="hidden print:grid grid-cols-2 gap-8 mt-6 pt-4 text-xs text-center text-slate-800">
+            <div>
+              <p class="font-bold">Petugas Gudang</p>
+              <div class="h-14"></div>
+              <p class="font-semibold border-t border-slate-400 inline-block px-6 pt-1">{{ buktiMutasiAktif.nama_petugas }}</p>
+            </div>
+            <div>
+              <p class="font-bold">Penerima Toko</p>
+              <div class="h-14"></div>
+              <p class="font-semibold border-t border-slate-400 inline-block px-6 pt-1">Toko {{ buktiMutasiAktif.tujuan }}</p>
+            </div>
           </div>
         </div>
 
