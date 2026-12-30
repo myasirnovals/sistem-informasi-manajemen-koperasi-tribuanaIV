@@ -141,4 +141,59 @@ test.describe('E2E Gudang, Pembelian (PO), & Mutasi Stok', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('Mutasi Stok Gudang [#42]: modal Bukti Mutasi tampil visible (tidak blank) saat emulateMedia print', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await loginAsAdmin(page);
+
+    await page.getByRole('link', { name: 'Mutasi Stok Gudang' }).click();
+    await expect(page).toHaveURL(/\/mutasi-stok/);
+
+    await page.getByRole('button', { name: 'Riwayat & Bukti Mutasi' }).click();
+    const lihatBuktiBtn = page.getByRole('button', { name: 'Lihat / Cetak' }).first();
+
+    if (await lihatBuktiBtn.isVisible().catch(() => false)) {
+      await lihatBuktiBtn.click();
+    } else {
+      // Fallback bila belum ada riwayat mutasi di DB: buat 1 mutasi uji minimal
+      await page.getByRole('button', { name: 'Form Mutasi Stok' }).click();
+      await page.getByRole('button', { name: 'Pilih' }).first().click();
+      await page.getByRole('button', { name: /Proses Mutasi|Simpan Mutasi/i }).click();
+    }
+
+    const printable = page.locator('#printable-report');
+    await expect(printable).toBeVisible();
+
+    try {
+      await page.emulateMedia({ media: 'print' });
+
+      const printMetrics = await printable.evaluate((el) => {
+        const table = el.querySelector('table');
+        const rect = el.getBoundingClientRect();
+        return {
+          visibility: window.getComputedStyle(el).visibility,
+          tableVisibility: table ? window.getComputedStyle(table).visibility : null,
+          width: rect.width,
+          height: rect.height,
+          text: el.innerText,
+        };
+      });
+
+      expect(printMetrics.visibility).toBe('visible');
+      expect(printMetrics.tableVisibility).toBe('visible');
+      expect(printMetrics.width).toBeGreaterThan(0);
+      expect(printMetrics.height).toBeGreaterThan(0);
+      expect(printMetrics.text).toContain('PRIMER KOPERASI KARTIKA TRIBUANA IV');
+      expect(printMetrics.text).toMatch(/Bukti Mutasi Stok Gudang/i);
+      expect(printMetrics.text).toContain('MUT-');
+
+      await expect(page.getByRole('button', { name: 'Cetak Bukti' })).not.toBeVisible();
+      await expect(page.getByRole('button', { name: 'Tutup', exact: true })).not.toBeVisible();
+    } finally {
+      await page.emulateMedia({ media: 'screen' });
+    }
+
+    await page.getByRole('button', { name: 'Tutup', exact: true }).click();
+    expect(errors).toEqual([]);
+  });
 });
