@@ -1,0 +1,12 @@
+.env
+.env.*
+backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
+e2e/
+backend/test/
+frontend/test/
+requirement/
+graphify-out/
+playwright.config.js
